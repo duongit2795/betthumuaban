@@ -89,6 +89,8 @@ class Api
             'member/note' => 'memberNote',
             'member/tag' => 'memberTag',
             'member/add' => 'memberAdd',
+            'members/search' => 'membersSearch',
+            'member/profile' => 'memberProfile',
             'logs' => 'logs',
             'users' => 'users',
             'users/save' => 'userSave',
@@ -225,7 +227,7 @@ class Api
         $writeRoutes = ['install', 'auth/login', 'auth/register', 'auth/logout', 'me/update', 'me/link-code', 'me/unlink'];
         if (!isset($map[$route])) fail('Không tìm thấy API', 404);
         $fn = $map[$route];
-        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file'], true);
+        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file'], true);
         if ($isWrite && $this->method !== 'POST') fail('Phương thức không hợp lệ', 405);
         json_out(['ok' => true, 'data' => $this->$fn()]);
     }
@@ -1072,6 +1074,61 @@ class Api
             'logs' => $this->formatLogs($logs),
             'other_groups' => array_map(fn($r) => ['id' => (int)$r['id'], 'title' => $r['title'], 'points' => (int)$r['points'], 'status' => $r['status']], $other),
             'web_user' => $webUser,
+        ];
+    }
+
+    /** Tìm thành viên trong mọi nhóm mình quản lý (theo tên, @username, ID) */
+    private function membersSearch(): array
+    {
+        $u = $this->gate('view');
+        $ids = Access::groupIds($u);
+        $where = ['m.is_bot = 0', 'g.active = 1'];
+        $p = [];
+        if ($ids !== null) $where[] = $ids ? 'm.group_id IN (' . implode(',', array_map('intval', $ids)) . ')' : '1 = 0';
+        $q = trim((string)$this->in('q', ''));
+        if ($q !== '') {
+            $where[] = '(LOWER(m.first_name) LIKE ? OR LOWER(m.last_name) LIKE ? OR LOWER(m.username) LIKE ? OR CAST(m.tg_user_id AS CHAR) LIKE ?)';
+            $like = '%' . mb_strtolower(ltrim($q, '@')) . '%';
+            array_push($p, $like, $like, $like, $like);
+        }
+        $status = (string)$this->in('status', '');
+        if ($status === 'warned') $where[] = 'm.warns > 0';
+        elseif ($status === 'admin') $where[] = 'm.is_admin = 1';
+        elseif (in_array($status, ['muted', 'banned', 'left'], true)) { $where[] = 'm.status = ?'; $p[] = $status; }
+        elseif ($status === '') $where[] = "m.status IN ('member','muted')";
+        $sorts = ['points' => 'm.points DESC', 'recent' => 'COALESCE(m.last_active,0) DESC', 'joined' => 'COALESCE(m.joined_at,0) DESC', 'warns' => 'm.warns DESC', 'messages' => 'm.messages DESC'];
+        $sort = $sorts[$this->in('sort', 'recent')] ?? $sorts['recent'];
+        $page = max(1, $this->int('page', 1));
+        $w = implode(' AND ', $where);
+        $total = (int)DB::val("SELECT COUNT(*) FROM tg_members m JOIN tg_groups g ON g.id = m.group_id WHERE $w", $p);
+        $rows = DB::all("SELECT m.*, g.title AS group_title FROM tg_members m JOIN tg_groups g ON g.id = m.group_id WHERE $w ORDER BY $sort, m.id LIMIT 30 OFFSET " . (($page - 1) * 30), $p);
+        return ['total' => $total, 'page' => $page, 'pages' => max(1, (int)ceil($total / 30)),
+            'rows' => array_map(fn($m) => $this->memberRow($m) + ['group_title' => $m['group_title']], $rows)];
+    }
+
+    /** Hồ sơ mở rộng của 1 thành viên: tài khoản web, ví, VIP, điểm danh, học tập, thống kê xử lý */
+    private function memberProfile(): array
+    {
+        $m = DB::get('SELECT * FROM tg_members WHERE id = ?', [$this->int('id')]) ?: fail('Không tìm thấy thành viên', 404);
+        $u = $this->gate('view', ['id' => (int)$m['group_id']]);
+        $tg = $m['tg_user_id'];
+        $sp = Space::ofGroupId((int)$m['group_id']);
+        $web = DB::get('SELECT id, username, display_name, role, disabled, created_at, last_login FROM app_users WHERE tg_user_id = ?', [$tg]);
+        $counts = [];
+        foreach (DB::all('SELECT action, COUNT(*) AS n FROM app_logs WHERE target_tg_id = ? AND ' . Access::sqlIn(Access::groupIds($u), 'group_id') . ' GROUP BY action', [$tg]) as $r) $counts[$r['action']] = (int)$r['n'];
+        $learn = Learn::progress($tg);
+        $ck = Checkin::streak($tg, (int)$m['group_id']);
+        $ckTotal = (int)DB::val('SELECT COUNT(*) FROM checkins WHERE tg_user_id = ? AND group_id = ?', [$tg, $m['group_id']]);
+        $started = DB::all('SELECT b.username, s.blocked FROM bot_starts s JOIN tg_bots b ON b.id = s.bot_id WHERE s.tg_user_id = ?', [$tg]);
+        return [
+            'web_user' => $web ? ['id' => (int)$web['id'], 'username' => $web['username'], 'display_name' => $web['display_name'] ?: $web['username'], 'role' => $web['role'],
+                'disabled' => (int)$web['disabled'], 'created_at' => (int)$web['created_at'], 'last_login' => $web['last_login'] ? (int)$web['last_login'] : null,
+                'balance' => Wallet::balance((int)$web['id'], $sp)] : null,
+            'vip_until' => Vip::until($tg, $sp),
+            'checkin' => ['today' => $ck['today'], 'streak' => $ck['streak'], 'total' => $ckTotal],
+            'learn' => $learn ? ['status' => $learn['status'], 'step' => (int)$learn['step'], 'wrong' => (int)$learn['wrong']] : null,
+            'counts' => $counts,
+            'bots' => array_map(fn($b) => ['username' => $b['username'], 'blocked' => (int)$b['blocked']], $started),
         ];
     }
 

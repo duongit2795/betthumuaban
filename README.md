@@ -2,7 +2,7 @@
 
 Web PHP (chạy tốt trên **aaPanel**) để quản lý nhóm Telegram bằng bot: thành viên, điểm tương tác, cấm / mute / kick, cảnh cáo, bộ lọc chống spam, gửi tin… **tất cả thao tác trên web**, giao diện tối ưu cho điện thoại, và **cập nhật 1 chạm từ GitHub**.
 
-> 🆕 **SV2 – bản gọn để tự quản lý nhóm** ở `https://tenmien.com/sv2/`. Dùng chung database với bản này, bỏ hết phần thương mại, mọi cài đặt nhóm gộp trong 1 trang. Xem [`sv2/README.md`](sv2/README.md).
+> 🆕 **SV2 – giao diện mới** ở `https://tenmien.com/sv2/`: đủ mọi tính năng, dùng chung bot, database và đăng nhập với bản này. Menu chia theo nhóm chức năng, có trang *Thành viên* tìm trên mọi nhóm và hồ sơ thành viên chi tiết. Xem [`sv2/README.md`](sv2/README.md).
 
 ## Tính năng
 
@@ -153,7 +153,7 @@ index.php        Giao diện (SPA)
 api.php          API JSON cho giao diện
 webhook.php      Nhận update từ Telegram (xác thực bằng secret token)
 cron.php         Tác vụ định kỳ (tuỳ chọn)
-sv2/             Bản gọn SV2 (dùng chung database) – xem sv2/README.md
+sv2/             Giao diện mới SV2 (dùng chung API, database) – xem sv2/README.md
 app/             Mã PHP: DB, Auth, Telegram, BotHandler, Moderation, Updater, Api…
 assets/          CSS, JS, icon
 data/            Sinh ra khi cài: config.php, database SQLite, sessions (không commit)
