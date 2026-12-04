@@ -79,6 +79,7 @@ class Rules
                 if (!str_contains($act['tag'], '{')) $act['tag'] = MemberTag::clean($act['tag']); // có biến thì kiểm tra lúc chạy
             }
             if (in_array($t, self::MOD_ACTIONS, true)) $act['reason'] = mb_substr((string)($a['reason'] ?? ''), 0, 200);
+            if (in_array($t, ModConfirm::ACTIONS, true) && !empty($a['confirm'])) $act['confirm'] = true; // xác nhận 2 lớp trước khi xử lý
             $actions[] = $act;
         }
         if (!$actions) throw new HttpError('Thêm ít nhất 1 hành động');
@@ -370,6 +371,13 @@ class Rules
                         if (!$subject || !in_array($a['type'], self::MOD_ACTIONS, true)) break;
                         if (in_array($a['type'], ['warn', 'mute', 'kick', 'ban'], true) && $isAdminFn((int)$subject['tg_user_id'])) {
                             $say('⛔ Không thể xử lý quản trị viên.');
+                            break;
+                        }
+                        if (!empty($a['confirm']) && in_array($a['type'], ModConfirm::ACTIONS, true)) {
+                            // Xác nhận 2 lớp: gửi hồ sơ + 10 tin gần nhất cho người kích hoạt, chờ bấm ✅
+                            if (!ModConfirm::request($api, $group, $subject, $a, $member, $actor, Moderation::evidence($isTarget ? $targetMsg : $msg), $msg)) {
+                                $say('❌ Không gửi được yêu cầu xác nhận.');
+                            }
                             break;
                         }
                         Moderation::perform($a['type'], $group, [
