@@ -127,6 +127,9 @@ class Api
             'amnesty/search' => 'amnestySearch',
             'amnesty/do' => 'amnestyDo',
             'amnesty/lookup' => 'amnestyLookup',
+            'hateban' => 'hateban',
+            'hateban/lookup' => 'hatebanLookup',
+            'hateban/do' => 'hatebanDo',
             'payments' => 'payments',
             'payments/save' => 'paymentsSave',
             'payments/test' => 'paymentsTest',
@@ -271,6 +274,7 @@ class Api
         return [
             'wallet' => $any(fn($sp) => ($w = Wallet::config($sp))['enabled'] && $w['account_no'] !== ''),
             'amnesty' => $any(fn($sp) => Amnesty::config($sp)['enabled']),
+            'hateban' => $any(fn($sp) => HateBan::config($sp)['enabled']),
             'checkin' => GroupFeature::anyEnabled('checkin'),
             'tagshop' => MemberTag::config()['shop'],
             'exchange' => $any(fn($sp) => Exchange::config($sp)['enabled']),
@@ -1237,7 +1241,8 @@ class Api
             $showAdmin = !array_key_exists('mod_show_admin', $s) || !empty($s['mod_show_admin']);
             $isMod = in_array($l['action'], ['ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'resetwarn', 'points', 'setpoints'], true);
             if ($isMod && !$showAdmin && !in_array($l['actor'], ['Bot', 'Telegram', 'system'], true) && !str_contains((string)$l['actor'], '(ân xá)')) $l['actor'] = 'Quản trị viên';
-            if ($l['meta']) $l['meta'] = array_intersect_key($l['meta'], array_flip(['source', 'reason', 'minutes', 'until', 'warns', 'limit', 'amount', 'before', 'after', 'previous_until', 'escalated_from', 'escalate_to', 'link', 'amnesty']));
+            if ($l['meta']) $l['meta'] = array_intersect_key($l['meta'], array_flip(['source', 'reason', 'minutes', 'until', 'warns', 'limit', 'amount', 'before', 'after', 'previous_until', 'escalated_from', 'escalate_to', 'link', 'amnesty', 'hateban']));
+            if (isset($l['meta']['hateban'])) $l['meta']['hateban'] = array_intersect_key($l['meta']['hateban'], array_flip(['price', 'payer']));
             if (isset($l['meta']['amnesty'])) $l['meta']['amnesty'] = array_intersect_key($l['meta']['amnesty'], array_flip(['kind', 'price', 'payer', 'self', 'before']));
             $out[] = $l;
         }
@@ -2006,7 +2011,9 @@ class Api
         foreach (Amnesty::punishments($m, $cfg) as $k => $desc) {
             $row['punishments'][] = ['kind' => $k, 'label' => Amnesty::KINDS[$k][1], 'icon' => Amnesty::KINDS[$k][2], 'desc' => $desc];
         }
-        $row['price'] = $row['punishments'] ? $cfg['price'] : null;
+        $combo = $row['punishments'] ? Amnesty::combo($m, $cfg) : null;
+        $row['price'] = $combo['price'] ?? null;
+        $row['extra'] = $combo['extra'] ?? 0; // phụ phí do bị band trả phí
         return $row;
     }
 
@@ -2095,6 +2102,53 @@ class Api
         return ['balance' => $r['balance'], 'price' => $r['price'], 'label' => $r['label'], 'invite_link' => $r['invite_link'], 'member' => $this->memberRow($r['member'])];
     }
 
+    // ================= Band người bạn ghét =================
+    private function hateban(): array
+    {
+        $u = Auth::requireUser();
+        $sp = $this->memberSp();
+        $cfg = HateBan::config($sp);
+        $ids = HateBan::groupIds($u);
+        $groups = DB::all('SELECT g.id, g.title FROM tg_groups g WHERE g.active = 1 AND ' . Space::groupsSql($sp, 'g') . ' AND ' . Access::sqlIn($ids, 'g.id') . ' ORDER BY g.title');
+        $recent = DB::all("SELECT t.*, u.display_name, u.username FROM wallet_tx t JOIN app_users u ON u.id = t.user_id WHERE t.type = 'hateban' AND t.space_id = ? ORDER BY t.id DESC LIMIT 10", [$sp]);
+        return [
+            'space' => $this->spaceInfo($u, $sp),
+            'enabled' => $cfg['enabled'],
+            'price' => $cfg['price'],
+            'protect_vip' => $cfg['protect_vip'],
+            'amnesty_extra' => $cfg['amnesty_extra'],
+            'note' => $cfg['note'],
+            'balance' => Wallet::balance((int)$u['id'], $sp),
+            'linked' => (bool)$u['tg_user_id'],
+            'amnesty' => Amnesty::config($sp)['enabled'],
+            'groups' => array_map(fn($g) => ['id' => (int)$g['id'], 'title' => $g['title']], $groups),
+            'recent' => array_map(fn($t) => ['payer' => $t['display_name'] ?: $t['username'], 'note' => preg_replace('/^Band: /u', '', (string)$t['note']), 'amount' => -(int)$t['amount'], 'created_at' => (int)$t['created_at']], $recent),
+        ];
+    }
+
+    private function hatebanLookup(): array
+    {
+        $u = Auth::requireUser();
+        $key = 'hateban_lookup_' . $u['id'];
+        $hits = array_filter((array)($_SESSION[$key] ?? []), fn($t) => $t > now() - 60);
+        if (count($hits) >= 15) fail('Tra cứu quá nhanh, thử lại sau 1 phút', 429);
+        $hits[] = now();
+        $_SESSION[$key] = array_values($hits);
+        $g = Repo::group($this->int('group_id'));
+        $m = HateBan::lookup($u, $g ?: [], (string)$this->in('who', ''));
+        $row = $this->memberRow($m);
+        $row['group_title'] = $g['title'];
+        $row['price'] = HateBan::config(Space::ofGroup($g))['price'];
+        return $row;
+    }
+
+    private function hatebanDo(): array
+    {
+        $u = Auth::requireUser();
+        $r = HateBan::perform($u, $this->int('member_id'));
+        return ['balance' => $r['balance'], 'price' => $r['price'], 'member' => $this->memberRow($r['member'])];
+    }
+
     // ================= Quản trị thanh toán (admin web) =================
     private function bankRow(array $t): array
     {
@@ -2116,6 +2170,7 @@ class Api
             'space' => $this->spaceInfo($u, $sp),
             'wallet' => Wallet::config($sp),
             'amnesty' => Amnesty::config($sp) + ['default_message' => Amnesty::DEFAULT_MESSAGE],
+            'hateban' => HateBan::config($sp) + ['default_message' => HateBan::DEFAULT_MESSAGE],
             'banks' => Wallet::BANKS,
             'bank_tx' => array_map([$this, 'bankRow'], $rows),
             'stats' => [
@@ -2126,6 +2181,8 @@ class Api
                 'unmatched' => (int)DB::val("SELECT COUNT(*) FROM bank_tx WHERE space_id = ? AND status IN ('unmatched','below_min')", [$sp]),
                 'amnesty_count' => (int)DB::val("SELECT COUNT(*) FROM wallet_tx WHERE type = 'amnesty' AND space_id = ?", [$sp]),
                 'tag' => -$sum('tag'),
+                'hateban' => -$sum('hateban'),
+                'hateban_count' => (int)DB::val("SELECT COUNT(*) FROM wallet_tx WHERE type = 'hateban' AND space_id = ?", [$sp]),
             ],
         ];
     }
@@ -2135,8 +2192,9 @@ class Api
         [$me, $sp] = $this->spAdmin();
         if (is_array($this->in('wallet'))) Wallet::saveConfig($this->in('wallet'), $sp);
         if (is_array($this->in('amnesty'))) Amnesty::saveConfig($this->in('amnesty'), $sp);
+        if (is_array($this->in('hateban'))) HateBan::saveConfig($this->in('hateban'), $sp);
         Repo::log(null, $me['username'], 'payments_settings', null, 'Cập nhật cài đặt nạp tiền / ân xá' . ($sp ? ' (khách thuê)' : ''));
-        return ['wallet' => Wallet::config($sp), 'amnesty' => Amnesty::config($sp)];
+        return ['wallet' => Wallet::config($sp), 'amnesty' => Amnesty::config($sp), 'hateban' => HateBan::config($sp)];
     }
 
     /** Gọi thử API ngân hàng: chỉ hiện số giao dịch đọc được và vài dòng mẫu, không cộng tiền */

@@ -26,6 +26,7 @@ class Tenant
         // Tính năng tiền của khách (ví riêng, tiền vào tài khoản ngân hàng của khách)
         'wallet' => 'Ví & nạp tiền cho thành viên',
         'amnesty' => 'Ân xá thành viên',
+        'hateban' => 'Band người bạn ghét (trả phí)',
         'vip' => 'Gói VIP cho thành viên',
         'exchange' => 'Đổi điểm ↔ tiền',
         'giftcode' => 'Mã quà tặng',

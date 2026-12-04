@@ -109,6 +109,10 @@ Chat riêng với bot: `/start`, `/login MÃ` (hoặc `/dangnhap`), `/link MÃ`,
 - Giao dịch sai nội dung / dưới mức tối thiểu nằm ở tab *Giao dịch NH* để **cộng tay** cho đúng tài khoản hoặc bỏ qua. Admin cộng / trừ số dư ở *Tài khoản web*.
 
 **🕊 Ân xá thành viên** (trang *Ân xá*): **1 giá duy nhất** (admin đặt, mặc định 50.000đ) để **gỡ toàn bộ hình phạt** đang có trong 1 lần: cấm chat hoặc cấm khỏi nhóm + xoá hết cảnh cáo. Ân xá cho mình hoặc cho người khác trong nhóm (tuỳ chọn). Bot thực hiện ngay trên Telegram, **thông báo trong nhóm** (sửa được nội dung, có biến `{member}` `{payer}` `{price}` `{kind}`…), nhắn riêng cho người được ân xá; gỡ cấm thì kèm **link mời dùng 1 lần**. Telegram báo lỗi → **tự hoàn tiền**. Mọi lượt ân xá được ghi vào Nhật ký và lịch sử ví.
+**😈 Band người bạn ghét** (trang *Band người bạn ghét*, bật ở *Nạp tiền & ân xá → Band*): thành viên trả phí từ ví (**mặc định 300.000đ**, admin sửa được), chọn nhóm, nhập **@username** người cần band → bot **cấm vĩnh viễn** người đó khỏi nhóm. Tài khoản phải đủ tiền; Telegram lỗi thì **tự hoàn tiền**. Chỉ band được người trong nhóm mình đang tham gia; không band được admin nhóm, chính mình, và (tuỳ chọn) thành viên VIP. Bot thông báo trong nhóm (sửa được nội dung) và nhắn riêng cho người bị band cách mở band.
+- Người bị band **vẫn dùng được Ân xá và Yêu cầu mở band** như mọi người bị cấm khác.
+- **Phụ phí ân xá** (mặc định +100.000đ): người đang bị cấm do band trả phí muốn ân xá phải trả giá ân xá + phụ phí, VD ân xá 100.000đ → **200.000đ**. Bị admin cấm thường thì vẫn giá gốc.
+
 - **Ân xá theo ID Telegram**: người bị cấm *trước khi có web* (chưa có trong danh sách) → chọn nhóm, nhập ID, bot hỏi Telegram trạng thái thật (bị cấm / cấm chat) rồi cho ân xá. Trước khi trừ tiền bot luôn kiểm tra lại trên Telegram, hình phạt đã được gỡ thì không trừ tiền.
 
 ## Yêu cầu
