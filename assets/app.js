@@ -2319,7 +2319,7 @@
     const row = (c) => `<button type="button" class="list-item cmd-row" data-cmd="${c.key}">
       <div class="grow">
         <div class="row wrap" style="gap:6px">${c.names.length ? c.names.map((n, i) => `<span class="badge ${i === 0 ? 'blue' : ''} mono">/${esc(n)}</span>`).join('') : `<span class="badge mono" style="text-decoration:line-through">/${esc(c.original)}</span>`}
-          ${!c.enabled ? '<span class="badge red">Đã tắt</span>' : ''}${c.customized && c.enabled ? '<span class="badge green">Đã sửa</span>' : ''}${c.overridden.length ? '<span class="badge amber">Bị lệnh tự tạo thay</span>' : ''}</div>
+          ${!c.enabled ? '<span class="badge red">Đã tắt</span>' : ''}${c.enabled && c.confirm ? '<span class="badge amber">🛡 Xác nhận 2 lớp</span>' : ''}${c.customized && c.enabled ? '<span class="badge green">Đã sửa</span>' : ''}${c.overridden.length ? '<span class="badge amber">Bị lệnh tự tạo thay</span>' : ''}</div>
         <div class="small" style="margin-top:4px">${esc(c.description)}</div>
         ${c.names[0] && c.names[0] !== c.original ? `<div class="xs muted">Tên gốc: /${esc(c.original)}${c.keep_original ? ' (vẫn dùng được)' : ' (đã tắt)'}</div>` : ''}
       </div><span class="chev">${icon('chevron')}</span></button>`;
@@ -2420,7 +2420,7 @@
   }
 
   function commandSheet(c, canEdit, onSaved) {
-    const st = { aliases: [...c.aliases], keep: c.keep_original, enabled: c.enabled, desc: c.description };
+    const st = { aliases: [...c.aliases], keep: c.keep_original, enabled: c.enabled, desc: c.description, confirm: !!c.confirm };
     const draw = () => `
       <div class="sheet-head"><h2 class="mono">/${esc(c.names[0] || c.original)}</h2><span class="badge ${c.scope === 'admin' ? 'amber' : c.scope === 'private' ? '' : 'blue'}">${c.scope_label}</span><button class="btn icon ghost" data-close>${icon('x')}</button></div>
       ${c.overridden.length ? `<div class="alert warn" style="margin-bottom:12px">${icon('alert')}<div class="small">Có <b>lệnh tự tạo</b> cùng tên ${c.overridden.map((o) => `<code>/${esc(o.name)}</code> (${esc(o.where.join(', '))})`).join(', ')}, lệnh tự tạo sẽ được dùng thay lệnh này.</div></div>` : ''}
@@ -2434,6 +2434,7 @@
       ${!canEdit ? `<div class="alert info">${icon('lock')}<div class="xs">Chỉ admin web được đổi tên hoặc tắt lệnh mặc định.</div></div>` : c.fixed ? `<div class="alert info">${icon('lock')}<div class="xs">Lệnh này không đổi tên được.</div></div>` : `
       <form id="fc" class="stack">
         <div class="card" style="box-shadow:none">${sw('enabled', st.enabled, 'Bật lệnh', 'Tắt thì bot bỏ qua lệnh này và ẩn khỏi menu')}</div>
+        ${c.can_confirm ? `<div class="card" style="box-shadow:none">${sw('confirm', st.confirm, '🛡 Xác nhận 2 lớp', 'Gõ lệnh xong bot chưa xử lý ngay: gửi vào nhóm thông tin người bị xử lý + 10 tin gần nhất kèm nút ✅ Xác nhận / ❌ Huỷ (chỉ người gõ lệnh hoặc admin nhóm bấm được)')}</div>` : ''}
         <div class="field"><span class="lbl">Tên thay thế (tối đa 5)</span>
           <div class="row wrap" style="gap:6px;margin-bottom:8px">${st.aliases.length ? st.aliases.map((a, i) => `<span class="badge blue mono" style="font-size:13px;padding:4px 6px 4px 10px">/${esc(a)}<button type="button" class="btn icon sm ghost" data-rmalias="${i}" style="width:22px;height:22px" aria-label="Xoá">${icon('x', 'sm')}</button></span>`).join('') : '<span class="xs muted">Chưa có, đang dùng tên gốc /' + esc(c.original) + '</span>'}</div>
           <div class="row"><div class="input-icon grow"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:700;color:var(--muted)">/</span><input class="input mono" id="newalias" placeholder="VD: canhan" style="padding-left:28px" autocapitalize="off" maxlength="32"></div><button type="button" class="btn soft" data-addalias>${icon('plus', 'sm')}Thêm</button></div>
@@ -2448,6 +2449,7 @@
         const f = $('#fc', el);
         if (!f) return;
         st.enabled = f.enabled.checked;
+        if (f.confirm) st.confirm = f.confirm.checked;
         if (f.keep_original) st.keep = f.keep_original.checked;
         st.desc = f.description.value;
       };
@@ -2481,7 +2483,7 @@
         if (extra) addAlias();
         await withBtn(e.target.querySelector('button.primary'), async () => {
           try {
-            const r = await api('commands/save', { key: c.key, aliases: st.aliases, keep_original: st.keep, enabled: st.enabled, description: st.desc });
+            const r = await api('commands/save', { key: c.key, aliases: st.aliases, keep_original: st.keep, enabled: st.enabled, description: st.desc, confirm: st.confirm });
             close();
             toast(r.command.enabled ? `Đã lưu: ${r.command.names.map((n) => '/' + n).join(', ')}` : `Đã tắt /${c.original}`);
             onSaved();
