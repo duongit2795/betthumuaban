@@ -5,7 +5,7 @@ defined('APP') or exit;
  * Xác nhận 2 lớp cho hành động xử phạt của lệnh tự tạo (cảnh cáo / cấm chat / đuổi / cấm).
  * Thay vì xử lý ngay, bot gửi hồ sơ người bị xử lý + 10 tin nhắn gần nhất vào nhóm
  * (reply tin bị xét, nhắc người kích hoạt) kèm nút ✅ Xác nhận / ❌ Huỷ.
- * Chỉ người kích hoạt hoặc quản trị viên nhóm bấm được. Yêu cầu hết hạn sau 24 giờ.
+ * Chỉ người gửi lệnh (người kích hoạt) bấm được. Yêu cầu hết hạn sau 24 giờ.
  */
 class ModConfirm
 {
@@ -99,9 +99,9 @@ class ModConfirm
         $group = Repo::group((int)$c['group_id']);
         if (!$group) { $answer('Nhóm không còn tồn tại', true); return true; }
         $from = $cb['from'];
-        $isActor = (string)$from['id'] === (string)$c['actor_tg_id'];
-        if (!$isActor && !in_array((int)$from['id'], array_map('intval', Repo::tgAdmins($group, $api)), true)) {
-            $answer('Chỉ người yêu cầu hoặc quản trị viên nhóm mới xác nhận được', true);
+        // Chỉ đúng người gửi lệnh / kích hoạt mới được bấm
+        if ((string)$from['id'] !== (string)$c['actor_tg_id']) {
+            $answer('Chỉ người gửi lệnh mới bấm được nút này', true);
             return true;
         }
         $chat = $cb['message']['chat']['id'] ?? null;
