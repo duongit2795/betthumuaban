@@ -12,6 +12,8 @@ class Wallet
         'deposit' => 'Nạp tiền',
         'amnesty' => 'Ân xá',
         'amnesty_fail' => 'Ân xá lỗi (đã hoàn)',
+        'hateban' => 'Band người bạn ghét',
+        'hateban_fail' => 'Band lỗi (đã hoàn)',
         'tag' => 'Mua tag',
         'tag_fail' => 'Mua tag lỗi (đã hoàn)',
         'exchange' => 'Đổi điểm',

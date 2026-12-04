@@ -361,6 +361,7 @@
       ['/rank', 'trophy', 'Xếp hạng', 'Bảng xếp hạng nhóm'],
       P.wallet || W ? ['/wallet', 'wallet', 'Ví & nạp tiền', 'Số dư, nạp qua ngân hàng'] : null,
       P.amnesty || W ? ['/amnesty', 'heart', 'Ân xá', 'Gỡ cấm / cấm chat bằng ví'] : null,
+      P.hateban || W ? ['/hateban', 'ban', 'Band người bạn ghét', 'Trả phí band 1 người'] : null,
       P.tagshop || W ? ['/tagshop', 'tagi', 'Mua tag', 'Tag hiện cạnh tên trong nhóm'] : null,
       P.exchange || W ? ['/exchange', 'refresh', 'Đổi điểm', 'Điểm ↔ tiền'] : null,
       P.vip || W ? ['/vip', 'trophy', 'Gói VIP', 'Ưu đãi thành viên VIP'] : null,
@@ -706,7 +707,7 @@
 
   // ===== Nhật ký: dòng tóm tắt + bảng chi tiết đầy đủ =====
   const LOGS = new Map();
-  const LOG_SRC = { telegram: ['qua Telegram', 'blue'], web: ['qua Web', 'green'], bot: ['Bot tự động', 'amber'], rule: ['Lệnh tự tạo', 'blue'], auto: ['Tự động', 'amber'] };
+  const LOG_SRC = { telegram: ['qua Telegram', 'blue'], web: ['qua Web', 'green'], bot: ['Bot tự động', 'amber'], rule: ['Lệnh tự tạo', 'blue'], auto: ['Tự động', 'amber'], amnesty: ['Ân xá (trả phí)', 'green'], hateban: ['Band trả phí', 'red'] };
   const actorName = (a) => String(a || '').replace(/\s*\((Telegram|Web|tự động|lệnh tự tạo)\)$/u, '');
   const fmtFull = (t) => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
 
@@ -3221,7 +3222,7 @@
   // ================= Ví & nạp tiền =================
   const money = (v) => num(v) + 'đ';
   const qrSrc = (w, amount) => w.account_no ? `https://img.vietqr.io/image/${encodeURIComponent(w.bank)}-${encodeURIComponent(w.account_no)}-compact2.png?` + new URLSearchParams({ ...(amount > 0 ? { amount } : {}), addInfo: w.code, ...(w.account_name ? { accountName: w.account_name } : {}) }) : '';
-  const TX_ICON = { deposit: ['plus', 'green'], amnesty: ['heart', 'amber'], amnesty_fail: ['x', ''], tag: ['tagi', 'blue'], tag_fail: ['x', ''], exchange: ['refresh', 'green'], buy_points: ['star', 'blue'], gift: ['star', 'green'], vip: ['trophy', 'amber'], refund: ['refresh', 'blue'], admin: ['key', ''] };
+  const TX_ICON = { deposit: ['plus', 'green'], amnesty: ['heart', 'amber'], amnesty_fail: ['x', ''], hateban: ['ban', 'red'], hateban_fail: ['x', ''], tag: ['tagi', 'blue'], tag_fail: ['x', ''], exchange: ['refresh', 'green'], buy_points: ['star', 'blue'], gift: ['star', 'green'], vip: ['trophy', 'amber'], refund: ['refresh', 'blue'], admin: ['key', ''] };
   const txItem = (t) => { const [ic, c] = TX_ICON[t.type] || ['info', '']; return `<div class="list-item"><span class="log-ico ${c}">${icon(ic, 'sm')}</span>
     <div class="grow" style="min-width:0"><div class="ellipsis" style="font-weight:600">${esc(t.note || t.type_label)}</div><div class="xs muted">${esc(t.type_label)} · ${fmtDate(t.created_at, true)}</div></div>
     <div style="text-align:right" class="nowrap"><div class="tx-amt ${t.amount > 0 ? 'in' : 'out'}">${t.amount > 0 ? '+' : '−'}${money(Math.abs(t.amount))}</div><div class="xs muted">Dư ${money(t.balance_after)}</div></div></div>`; };
@@ -3237,7 +3238,7 @@
         <div class="muted small">${icon('wallet', 'sm')} Số dư ví</div>
         <div class="big" data-bal>${money(w.balance)}</div>
         <div class="row wrap small" style="gap:14px;margin-top:6px"><span>Đã nạp ${money(w.stats.deposit)}</span><span>Đã dùng ${money(w.stats.spent)}</span></div>
-        <div class="row wrap" style="gap:8px;margin-top:12px">${S.pay?.amnesty ? `<a class="btn sm" href="#/amnesty${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">${icon('heart', 'sm')}Ân xá thành viên</a>` : ''}${S.pay?.tagshop ? `<a class="btn sm" href="#/tagshop" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">${icon('tagi', 'sm')}Mua tag</a>` : ''}${S.pay?.exchange ? `<a class="btn sm" href="#/exchange${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">${icon('refresh', 'sm')}Đổi điểm</a>` : ''}${S.pay?.vip ? `<a class="btn sm" href="#/vip${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">👑 VIP</a>` : ''}<a class="btn sm" href="#/giftcode${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">🎁 Nhập mã</a></div>
+        <div class="row wrap" style="gap:8px;margin-top:12px">${S.pay?.amnesty ? `<a class="btn sm" href="#/amnesty${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">${icon('heart', 'sm')}Ân xá thành viên</a>` : ''}${S.pay?.hateban ? `<a class="btn sm" href="#/hateban${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">😈 Band người bạn ghét</a>` : ''}${S.pay?.tagshop ? `<a class="btn sm" href="#/tagshop" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">${icon('tagi', 'sm')}Mua tag</a>` : ''}${S.pay?.exchange ? `<a class="btn sm" href="#/exchange${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">${icon('refresh', 'sm')}Đổi điểm</a>` : ''}${S.pay?.vip ? `<a class="btn sm" href="#/vip${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">👑 VIP</a>` : ''}<a class="btn sm" href="#/giftcode${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">🎁 Nhập mã</a></div>
       </div>
       ${!w.enabled ? `<div class="alert info" style="margin-top:12px">${icon('info')}<div class="small">Admin chưa bật nạp tiền. Liên hệ admin để được cộng tiền vào ví.</div></div>` : `
       <div class="section-title"><h2>Nạp tiền</h2>${w.auto ? `<span class="badge green">${icon('zap', 'sm')}Tự động</span>` : '<span class="badge">Admin duyệt tay</span>'}</div>
@@ -3317,6 +3318,7 @@
     <div class="row">${avatar(m.name, m.tg_user_id)}<div class="grow" style="min-width:0"><div class="ellipsis" style="font-weight:600">${esc(m.name)}${m.username ? ` <span class="xs muted">@${esc(m.username)}</span>` : ''}</div>
       <div class="xs muted ellipsis">${showGroup ? esc(m.group_title || '') + ' · ' : ''}<span class="mono">${esc(m.tg_user_id)}</span></div></div>${statusBadge(m)}</div>
     <div class="stack" style="gap:6px;margin-top:12px">${m.punishments.map((p) => `<div class="punish-row"><span class="p-ico">${p.icon}</span><div class="grow" style="min-width:0"><div class="small" style="font-weight:600">${esc(p.label)}</div><div class="xs muted">${esc(p.desc)}</div></div></div>`).join('')}</div>
+    ${m.extra ? `<div class="xs" style="margin-top:8px;color:var(--danger)">😈 Bị band trả phí: ân xá cộng thêm <b>${money(m.extra)}</b></div>` : ''}
     <button class="btn primary block" style="margin-top:12px" data-amnesty='${esc(JSON.stringify({ id: m.id, price: m.price, items: m.punishments.map((p) => [p.icon, p.label, p.desc]), name: m.name, group: m.group_title, by_id: byId }))}'>🕊 Ân xá toàn bộ · ${money(m.price)}</button></div>`;
 
   spaceRoute('/amnesty', async (p = {}) => {
@@ -3416,6 +3418,81 @@
     };
   }, 'Ân xá');
 
+  // ================= Band người bạn ghét =================
+  spaceRoute('/hateban', async (p = {}) => {
+    const sp = +p.sp || 0;
+    const d = await api('hateban', undefined, sq(sp));
+    let balance = d.balance;
+    return {
+      title: 'Band người bạn ghét',
+      html: `${spaceBar(d.space, '/hateban')}
+      <div class="hero amnesty-hero" style="background:linear-gradient(135deg,#7f1d1d,#dc2626)">
+        <div class="row between" style="align-items:flex-start"><div><div class="muted small" style="color:rgba(255,255,255,.8)">😈 Band người bạn ghét</div><div class="big" style="font-size:28px" data-bal>${money(balance)}</div><div class="xs" style="color:rgba(255,255,255,.8)">Số dư ví</div></div>
+        <a class="btn sm" href="#/wallet${sp ? '/' + sp : ''}" style="background:rgba(255,255,255,.18);color:#fff;border-color:transparent">${icon('plus', 'sm')}Nạp tiền</a></div>
+        <div class="row wrap" style="gap:8px;margin-top:12px"><span class="price-pill">😈 Band 1 người · <b>${money(d.price)}</b></span><span class="price-pill">Cấm vĩnh viễn khỏi nhóm</span>${d.amnesty_extra ? `<span class="price-pill">Muốn ân xá phải +${money(d.amnesty_extra)}</span>` : ''}</div>
+      </div>
+      ${!d.enabled ? `<div class="alert info" style="margin-top:12px">${icon('info')}<div class="small">Tính năng đang tắt. ${isWebAdmin() ? 'Bật ở <a href="#/payments">Nạp tiền & ân xá → Band</a>.' : ''}</div></div>` : ''}
+      ${d.note ? `<div class="alert info" style="margin-top:12px">${icon('info')}<div class="small">${esc(d.note)}</div></div>` : ''}
+      ${d.enabled ? (d.groups.length ? `
+      <div class="section-title"><h2>Chọn người cần band</h2></div>
+      <form class="card card-pad stack" id="fhate">
+        <label class="field"><span class="lbl">Nhóm</span><select class="input" name="group_id">${d.groups.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join('')}</select></label>
+        <div class="row" style="gap:8px"><input class="input grow" name="who" required placeholder="@username người cần band" autocomplete="off" autocapitalize="off"><button class="btn primary nowrap">${icon('search', 'sm')}Tìm</button></div>
+        <div class="xs muted">Không band được admin nhóm${d.protect_vip ? ', thành viên VIP' : ''} và chính mình. Người bị band vẫn có thể <b>mở band</b> (ân xá / gửi yêu cầu mở band).</div>
+        <div data-hate></div>
+      </form>` : `<div class="card" style="margin-top:12px">${empty('users', d.linked ? 'Bạn chưa ở trong nhóm nào có bật tính năng này.' : 'Liên kết Telegram ở trang <a href="#/account">Tài khoản</a> để band người trong nhóm bạn đang tham gia.')}</div>`) : ''}
+      ${d.recent.length ? `<div class="section-title"><h2>Band gần đây</h2></div>
+      <div class="list">${d.recent.map((r) => `<div class="list-item"><span class="log-ico red">${icon('ban', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.payer)}</b> · ${esc(r.note)}</div><div class="xs muted">${ago(r.created_at)}</div></div><div class="small nowrap" style="font-weight:600">${money(r.amount)}</div></div>`).join('')}</div>` : ''}`,
+      mount: (root) => {
+        const f = $('#fhate', root);
+        if (!f) return;
+        const out = $('[data-hate]', root);
+        f.addEventListener('submit', (e) => {
+          e.preventDefault();
+          withBtn(f.querySelector('button'), async () => {
+            try {
+              const m = await api('hateban/lookup', formData(f));
+              out.innerHTML = `<div class="card card-pad" style="box-shadow:none;background:var(--surface-2)">
+                <div class="row">${avatar(m.name, m.tg_user_id)}<div class="grow" style="min-width:0"><div class="ellipsis" style="font-weight:600">${esc(m.name)}${m.username ? ` <span class="xs muted">@${esc(m.username)}</span>` : ''}</div>
+                <div class="xs muted ellipsis">${esc(m.group_title || '')} · <span class="mono">${esc(m.tg_user_id)}</span></div></div>${statusBadge(m)}</div>
+                <button type="button" class="btn danger block" style="margin-top:12px" data-band='${esc(JSON.stringify({ id: m.id, name: m.name, group: m.group_title, price: m.price }))}'>${icon('ban', 'sm')}Band · ${money(m.price)}</button></div>`;
+            } catch (err) { out.innerHTML = `<div class="alert ${err.status === 404 ? 'info' : 'err'}">${icon(err.status === 404 ? 'info' : 'alert')}<div class="small">${esc(err.message)}</div></div>`; }
+          });
+        });
+        out.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-band]');
+          if (!b) return;
+          const a = JSON.parse(b.dataset.band);
+          const after = balance - a.price;
+          sheet(`<div class="sheet-head"><h2>😈 Xác nhận band</h2><button class="btn icon ghost" data-close>${icon('x')}</button></div>
+            <div class="card card-pad" style="box-shadow:none;background:var(--surface-2)"><div class="row">${avatar(a.name, a.id)}<div class="grow"><b>${esc(a.name)}</b><div class="xs muted">${esc(a.group || '')}</div></div></div>
+              <div class="xs muted" style="margin-top:8px">Sẽ bị cấm vĩnh viễn khỏi nhóm. Người này vẫn có thể mở band qua ân xá hoặc yêu cầu mở band.</div></div>
+            <dl class="kv" style="margin:16px 0">
+              <dt>Phí band</dt><dd><b>${money(a.price)}</b></dd>
+              <dt>Số dư hiện tại</dt><dd>${money(balance)}</dd>
+              <dt>Số dư sau</dt><dd style="color:${after < 0 ? 'var(--danger)' : 'var(--success)'}"><b>${after < 0 ? 'Không đủ' : money(after)}</b></dd>
+            </dl>
+            ${after < 0 ? `<div class="alert err" style="margin-bottom:14px">${icon('alert')}<div class="small">Bạn cần nạp thêm <b>${money(-after)}</b>.</div></div>
+              <a class="btn primary block" href="#/wallet${sp ? '/' + sp : ''}">${icon('plus', 'sm')}Nạp tiền</a>`
+              : `<div class="xs muted" style="margin-bottom:14px">Bot band ngay trên Telegram và thông báo trong nhóm. Nếu Telegram lỗi, tiền được hoàn tự động.</div>
+              <div class="grid grid-2"><button class="btn" data-close>Huỷ</button><button class="btn danger" data-go>${icon('ban', 'sm')}Band</button></div>`}`,
+          (el, close) => {
+            $('[data-go]', el)?.addEventListener('click', (ev) => withBtn(ev.currentTarget, async () => {
+              try {
+                const r = await api('hateban/do', { member_id: a.id });
+                balance = r.balance;
+                close();
+                sheet(`<div class="center" style="padding:10px 0 4px"><div style="font-size:54px">😈</div><h2>Đã band</h2>
+                  <p class="text-2 small"><b>${esc(a.name)}</b> đã bị cấm khỏi nhóm.<br>Đã trừ ${money(r.price)} · Số dư còn <b>${money(r.balance)}</b></p></div>
+                  <button class="btn primary block" data-close style="margin-top:14px">Xong</button>`, null, () => render());
+              } catch (err) { toast(err.message, 'err'); }
+            }));
+          });
+        });
+      },
+    };
+  }, 'Band người bạn ghét');
+
   // ================= Admin: nạp tiền & ân xá =================
   const BANK_ST = { credited: ['Đã cộng', 'green'], unmatched: ['Không khớp', 'red'], below_min: ['Dưới mức tối thiểu', 'amber'], ignored: ['Bỏ qua', ''] };
   const AMNESTY_VARS = [['{member}', 'Tag người được ân xá'], ['{member_name}', 'Tên người được ân xá'], ['{member_id}', 'ID Telegram'], ['{kind}', 'Loại ân xá'], ['{icon}', 'Biểu tượng loại'], ['{before}', 'Hình phạt trước đó'], ['{payer}', 'Người trả tiền'], ['{price}', 'Phí'], ['{group}', 'Tên nhóm'], ['{time}', 'Thời gian']];
@@ -3423,8 +3500,8 @@
   route('/payments', async () => {
     if (!isWebAdmin() && !isTenant()) return { title: 'Thanh toán', html: tenantCta('Thuê gói để nhận tiền nạp, ân xá, VIP… từ thành viên nhóm của bạn vào tài khoản ngân hàng của bạn.') };
     const d = await api('payments');
-    const w = d.wallet, am = d.amnesty, st = d.stats, spc = d.space;
-    const notAllowed = spc.id ? Object.entries({ wallet: 'Ví & nạp tiền', amnesty: 'Ân xá', vip: 'VIP', exchange: 'Đổi điểm', giftcode: 'Mã quà tặng' }).filter(([k]) => !spc.allowed[k]).map(([, l]) => l) : [];
+    const w = d.wallet, am = d.amnesty, hb = d.hateban, st = d.stats, spc = d.space;
+    const notAllowed = spc.id ? Object.entries({ wallet: 'Ví & nạp tiền', amnesty: 'Ân xá', hateban: 'Band người bạn ghét', vip: 'VIP', exchange: 'Đổi điểm', giftcode: 'Mã quà tặng' }).filter(([k]) => !spc.allowed[k]).map(([, l]) => l) : [];
     const tab = sessionStorage.getItem('payTab') || 'deposit';
     const bankItem = (t) => { const [lb, c] = BANK_ST[t.status] || [t.status, '']; return `<div class="list-item" style="align-items:flex-start">
       <span class="log-ico ${c}">${icon('bank', 'sm')}</span><div class="grow" style="min-width:0">
@@ -3440,10 +3517,11 @@
       <div class="grid grid-2" style="margin-bottom:14px">
         <div class="card stat"><div class="label"><span class="ico green">${icon('plus', 'sm')}</span>Tổng nạp</div><div class="value">${money(st.deposit)}</div></div>
         <div class="card stat"><div class="label"><span class="ico amber">${icon('heart', 'sm')}</span>Thu ân xá</div><div class="value">${money(st.amnesty)}</div><div class="sub">${num(st.amnesty_count)} lần</div></div>
+        <div class="card stat"><div class="label"><span class="ico red">${icon('ban', 'sm')}</span>Thu band</div><div class="value">${money(st.hateban)}</div><div class="sub">${num(st.hateban_count)} lần</div></div>
         <div class="card stat"><div class="label"><span class="ico">${icon('wallet', 'sm')}</span>Số dư người dùng</div><div class="value">${money(st.balances)}</div></div>
         <div class="card stat"><div class="label"><span class="ico red">${icon('alert', 'sm')}</span>Chưa khớp</div><div class="value">${num(st.unmatched)}</div><div class="sub">giao dịch cần xử lý</div></div>
       </div>
-      <div class="tabs" data-tabs><button data-t="deposit">Nạp tiền</button><button data-t="amnesty">Ân xá</button><button data-t="bank">Giao dịch NH${st.unmatched ? ` (${st.unmatched})` : ''}</button></div>
+      <div class="tabs" data-tabs><button data-t="deposit">Nạp tiền</button><button data-t="amnesty">Ân xá</button><button data-t="hateban">Band</button><button data-t="bank">Giao dịch NH${st.unmatched ? ` (${st.unmatched})` : ''}</button></div>
 
       <form class="stack" data-pane="deposit" id="fw">
         <div class="card">${sw('enabled', w.enabled_raw, 'Bật nạp tiền', 'Hiện trang Ví và thông tin chuyển khoản cho người dùng')}</div>
@@ -3492,6 +3570,27 @@
         <button class="btn primary block">Lưu cài đặt ân xá</button>
       </form>
 
+      <form class="stack hidden" data-pane="hateban" id="fhb">
+        <div class="card">${sw('enabled', hb.enabled_raw, 'Bật Band người bạn ghét', 'Thành viên trả tiền từ ví, nhập @username để bot band người đó khỏi nhóm')}
+          ${sw('protect_vip', hb.protect_vip, 'Bảo vệ thành viên VIP', 'Không cho band trả phí thành viên đang là VIP')}
+          ${sw('notify', hb.notify, 'Thông báo trong nhóm', 'Bot gửi thông báo khi có người bị band trả phí')}</div>
+        <div class="card card-pad stack">
+          <h3>😈 Giá band</h3>
+          <label class="field"><span class="lbl">Giá band 1 người (đ)</span><input class="input" name="price" inputmode="numeric" value="${hb.price}">
+            <div class="hint">Không band được admin nhóm và chính mình. Người bị band vẫn dùng được <b>Ân xá</b> và <b>Yêu cầu mở band</b> để vào lại nhóm.</div></label>
+          <label class="field"><span class="lbl">Phụ phí ân xá cho người bị band trả phí (đ)</span><input class="input" name="amnesty_extra" inputmode="numeric" value="${hb.amnesty_extra}">
+            <div class="hint">Cộng vào giá ân xá. VD giá ân xá ${money(am.price)} + phụ phí ${money(hb.amnesty_extra)} = <b>${money(am.price + hb.amnesty_extra)}</b>. Đặt 0 nếu không muốn cộng.</div></label>
+        </div>
+        <div class="card card-pad stack">
+          <h3>Nội dung thông báo trong nhóm</h3>
+          <textarea class="input" name="message" rows="7">${esc(hb.message)}</textarea>
+          <div class="xs muted">Biến: <code>{member}</code> <code>{member_name}</code> <code>{member_id}</code> <code>{payer}</code> <code>{price}</code> <code>{group}</code> <code>{time}</code></div>
+          <button type="button" class="btn sm ghost" data-hbreset>${icon('refresh', 'sm')}Dùng nội dung mặc định</button>
+          <label class="field"><span class="lbl">Ghi chú hiện ở trang Band</span><input class="input" name="note" value="${esc(hb.note)}" placeholder="VD: Band trả phí không hoàn tiền"></label>
+        </div>
+        <button class="btn primary block">Lưu cài đặt band</button>
+      </form>
+
       <div class="hidden" data-pane="bank">
         <div class="chips" style="margin-bottom:10px">${[['', 'Tất cả'], ['unmatched', 'Không khớp'], ['below_min', 'Dưới tối thiểu'], ['credited', 'Đã cộng'], ['ignored', 'Bỏ qua']].map(([k, l]) => `<button class="chip ${k === '' ? 'active' : ''}" data-bst="${k}">${l}</button>`).join('')}</div>
         <div class="list" data-banklist>${d.bank_tx.length ? d.bank_tx.map(bankItem).join('') : empty('bank', 'Chưa có giao dịch nào')}</div>
@@ -3510,6 +3609,15 @@
           const f = formData(e.target);
           try { await api('payments/save', { wallet: f }); toast('Đã lưu'); await boot(); render(); } catch (err) { toast(err.message, 'err'); }
         };
+        $('#fhb', root).onsubmit = async (e) => {
+          e.preventDefault();
+          const f = formData(e.target);
+          try {
+            await api('payments/save', { hateban: { enabled: f.enabled, protect_vip: f.protect_vip, notify: f.notify, price: +String(f.price).replace(/\D/g, '') || 0, amnesty_extra: +String(f.amnesty_extra).replace(/\D/g, '') || 0, message: f.message, note: f.note } });
+            toast('Đã lưu'); await boot(); render();
+          } catch (err) { toast(err.message, 'err'); }
+        };
+        $('[data-hbreset]', root).onclick = () => { $('#fhb textarea[name=message]', root).value = hb.default_message; toast('Đã đặt lại, bấm Lưu để áp dụng'); };
         $('#fa', root).onsubmit = async (e) => {
           e.preventDefault();
           const f = formData(e.target);

@@ -14,6 +14,7 @@ class Moderation
         'rule' => 'Lệnh tự tạo',
         'auto' => 'Tự động (đủ cảnh cáo)',
         'amnesty' => 'Ân xá (trả phí)',
+        'hateban' => 'Band trả phí',
     ];
 
     const TITLES = [

@@ -72,7 +72,9 @@ class Amnesty
     {
         $cfg ??= self::config(Space::ofGroupId((int)$m['group_id']));
         $parts = self::punishments($m, $cfg);
-        return $parts ? ['parts' => $parts, 'price' => $cfg['price']] : null;
+        // Bị band trả phí (Band người bạn ghét) → cộng phụ phí ân xá
+        $extra = isset($parts['unban']) ? HateBan::amnestyExtra($m) : 0;
+        return $parts ? ['parts' => $parts, 'price' => $cfg['price'] + $extra, 'extra' => $extra] : null;
     }
 
     /** VD "Gỡ cấm chat + Xoá toàn bộ cảnh cáo" */
