@@ -123,7 +123,7 @@
     settings: ['Cài đặt', 'settings', ''], bot_added: ['Thêm bot vào nhóm', 'bot', 'green'], bot_removed: ['Bot rời nhóm', 'bot', 'red'],
     bot_add: ['Thêm bot', 'bot', 'blue'], bot_delete: ['Xoá bot', 'bot', 'red'], bot_on: ['Bật bot', 'power', 'green'], bot_off: ['Tắt bot', 'power', ''],
     rule: ['Lệnh tự tạo', 'terminal', 'blue'], ad_post: ['Quảng cáo', 'megaphone', 'blue'], username: ['Nhắc đặt username', 'user', 'amber'], login: ['Đăng nhập', 'key', 'green'], update: ['Cập nhật hệ thống', 'download', 'blue'], system: ['Hệ thống', 'settings', ''], pin: ['Ghim tin', 'pin', 'blue'], unpin: ['Bỏ ghim', 'pin', ''],
-    gate: ['Chưa đủ điều kiện chat', 'lock', 'amber'], captcha: ['Captcha', 'shield', 'blue'], name_ban: ['Tên chứa từ cấm', 'shield', 'red'], call_admin: ['Gọi admin', 'alert', 'amber'], raid: ['Khoá chống raid', 'shield', 'red'], raid_end: ['Mở khoá chống raid', 'shield', 'green'], captcha_ok: ['Qua captcha', 'shield', 'green'], captcha_fail: ['Không qua captcha', 'shield', 'red'], exchange: ['Đổi điểm', 'refresh', 'green'], gift: ['Mã quà tặng', 'star', 'green'], vip: ['VIP', 'trophy', 'amber'], checkin: ['Điểm danh', 'calendar', 'green'], tag: ['Đổi tag', 'tagi', 'blue'], learn: ['Nhắc học tập', 'book', 'amber'], learn_done: ['Hoàn thành bài học', 'book', 'green'],
+    gate: ['Chưa đủ điều kiện chat', 'lock', 'amber'], captcha: ['Captcha', 'shield', 'blue'], name_ban: ['Tên chứa từ cấm', 'shield', 'red'], call_admin: ['Gọi admin', 'alert', 'amber'], raid: ['Khoá chống raid', 'shield', 'red'], raid_end: ['Mở khoá chống raid', 'shield', 'green'], captcha_ok: ['Qua captcha', 'shield', 'green'], captcha_fail: ['Không qua captcha', 'shield', 'red'], exchange: ['Đổi điểm', 'refresh', 'green'], gift: ['Mã quà tặng', 'star', 'green'], vip: ['VIP', 'trophy', 'amber'], checkin: ['Điểm danh', 'calendar', 'green'], tag: ['Đổi tag', 'tagi', 'blue'], learn: ['Nhắc học tập', 'book', 'amber'], learn_done: ['Hoàn thành bài học', 'book', 'green'], mod_cancel: ['Huỷ xử phạt (xác nhận 2 lớp)', 'x', ''],
     payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
   };
 
@@ -2150,7 +2150,11 @@
       if (a.type === 'points') f += `<div class="row" style="margin-top:10px"><input class="input" type="number" data-af="${i}" data-k="amount" value="${a.amount ?? 1}" style="text-align:center;font-weight:700"><span class="small muted nowrap">điểm (âm = trừ)</span></div>`;
       if (a.type === 'mute') f += `<div class="row" style="margin-top:10px"><input class="input" type="number" min="0" data-af="${i}" data-k="minutes" value="${a.minutes ?? 60}"><span class="small muted nowrap">phút (0 = vĩnh viễn)</span></div>`;
       if (a.type === 'tag') f += `<input class="input" data-af="${i}" data-k="tag" value="${esc(a.tag || '')}" maxlength="40" placeholder="Tag, VD: Top Fan (để trống = xoá tag)" style="margin-top:10px"><div class="xs muted" style="margin-top:4px">Tối đa 16 ký tự, không emoji. Dùng được biến, VD <code>Hạng {rank}</code>.</div>`;
-      if (['warn', 'mute', 'kick', 'ban'].includes(a.type)) f += `<input class="input" data-af="${i}" data-k="reason" value="${esc(a.reason || '')}" placeholder="Lý do (tuỳ chọn)" style="margin-top:10px">`;
+      if (['warn', 'mute', 'kick', 'ban'].includes(a.type)) {
+        f += `<input class="input" data-af="${i}" data-k="reason" value="${esc(a.reason || '')}" placeholder="Lý do (tuỳ chọn)" style="margin-top:10px">`;
+        f += `<label class="switch-row" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)"><div class="txt"><b>🛡 Xác nhận 2 lớp</b><span>Không xử lý ngay: bot gửi thông tin người này + 10 tin gần nhất cho người kích hoạt (chat riêng với bot) kèm nút ✅ Xác nhận / ❌ Huỷ</span></div>
+          <div class="switch"><input type="checkbox" data-aconf="${i}" ${a.confirm ? 'checked' : ''}><span></span></div></label>`;
+      }
       return `<div class="card card-pad" style="box-shadow:none;margin-bottom:10px;background:var(--surface-2)">
         <div class="row"><span class="badge blue">${i + 1}</span><select class="input" data-at="${i}" style="height:38px;flex:1">${Object.entries(RACT).map(([k, v]) => `<option value="${k}" ${k === a.type ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
         <button type="button" class="btn icon sm ghost" data-adel="${i}" aria-label="Xoá">${icon('trash', 'sm')}</button></div>${f}</div>`;
@@ -2280,6 +2284,7 @@
       r.enabled = f.enabled.checked ? 1 : 0;
       if (f.show_in_menu) r.show_in_menu = f.show_in_menu.checked ? 1 : 0;
       $$('[data-af]', el).forEach((x) => { const a = r.actions[x.dataset.af]; a[x.dataset.k] = x.type === 'number' ? Number(x.value) : x.value; });
+      $$('[data-aconf]', el).forEach((x) => { const a = r.actions[x.dataset.aconf]; if (a) a.confirm = x.checked; });
     };
 
     sheet('<div id="redit"></div>', (el, close) => {

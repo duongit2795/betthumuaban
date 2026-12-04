@@ -39,6 +39,7 @@ class BotHandler
         }
         elseif (isset($u['callback_query'])) {
             $cbq = $u['callback_query'];
+            if (ModConfirm::onCallback($this->api, $cbq)) return;   // xác nhận 2 lớp hành động xử phạt
             if (UnbanRequest::onCallback($this->api, $cbq)) return; // admin duyệt / từ chối yêu cầu mở band
             if (Escrow::onCallback($this->api, $cbq)) return;       // nút trong phòng giao dịch trung gian
             if ($cap = Captcha::onCallback($this->api, $cbq)) { $this->afterCaptcha($cap); return; }

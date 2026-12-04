@@ -6,7 +6,7 @@ class DB
 {
     private static ?PDO $pdo = null;
     private static string $driver = 'sqlite';
-    const SCHEMA_VERSION = 25;
+    const SCHEMA_VERSION = 26;
 
     public static function connect(?array $c = null): PDO
     {
@@ -445,6 +445,20 @@ class DB
                 delivered_at INT,
                 confirmed_at INT,
                 closed_at INT
+            )",
+            "CREATE TABLE IF NOT EXISTS mod_confirms (
+                id $pk,
+                group_id INT NOT NULL,
+                target_tg_id $big NOT NULL,
+                actor_tg_id $big NOT NULL,
+                action VARCHAR(16) NOT NULL,
+                payload TEXT,
+                status VARCHAR(12) NOT NULL DEFAULT 'pending',
+                chat_id $big,
+                message_id $big,
+                created_at INT NOT NULL,
+                decided_at INT,
+                decided_by $big
             )",
             "CREATE TABLE IF NOT EXISTS bot_starts (
                 bot_id INT NOT NULL,
