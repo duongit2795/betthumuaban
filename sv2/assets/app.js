@@ -2152,7 +2152,7 @@
       if (a.type === 'tag') f += `<input class="input" data-af="${i}" data-k="tag" value="${esc(a.tag || '')}" maxlength="40" placeholder="Tag, VD: Top Fan (để trống = xoá tag)" style="margin-top:10px"><div class="xs muted" style="margin-top:4px">Tối đa 16 ký tự, không emoji. Dùng được biến, VD <code>Hạng {rank}</code>.</div>`;
       if (['warn', 'mute', 'kick', 'ban'].includes(a.type)) {
         f += `<input class="input" data-af="${i}" data-k="reason" value="${esc(a.reason || '')}" placeholder="Lý do (tuỳ chọn)" style="margin-top:10px">`;
-        f += `<label class="switch-row" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)"><div class="txt"><b>🛡 Xác nhận 2 lớp</b><span>Không xử lý ngay: bot gửi thông tin người này + 10 tin gần nhất vào nhóm kèm nút ✅ Xác nhận / ❌ Huỷ (chỉ người kích hoạt hoặc admin nhóm bấm được)</span></div>
+        f += `<label class="switch-row" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)"><div class="txt"><b>🛡 Xác nhận 2 lớp</b><span>Không xử lý ngay: bot gửi thông tin người này + 10 tin gần nhất vào nhóm kèm nút ✅ Xác nhận / ❌ Huỷ (chỉ người kích hoạt bấm được)</span></div>
           <div class="switch"><input type="checkbox" data-aconf="${i}" ${a.confirm ? 'checked' : ''}><span></span></div></label>`;
       }
       return `<div class="card card-pad" style="box-shadow:none;margin-bottom:10px;background:var(--surface-2)">
@@ -2501,7 +2501,7 @@
       ${!canEdit ? `<div class="alert info">${icon('lock')}<div class="xs">Chỉ admin web được đổi tên hoặc tắt lệnh mặc định.</div></div>` : c.fixed ? `<div class="alert info">${icon('lock')}<div class="xs">Lệnh này không đổi tên được.</div></div>` : `
       <form id="fc" class="stack">
         <div class="card" style="box-shadow:none">${sw('enabled', st.enabled, 'Bật lệnh', 'Tắt thì bot bỏ qua lệnh này và ẩn khỏi menu')}</div>
-        ${c.can_confirm ? `<div class="card" style="box-shadow:none">${sw('confirm', st.confirm, '🛡 Xác nhận 2 lớp', 'Gõ lệnh xong bot chưa xử lý ngay: gửi vào nhóm thông tin người bị xử lý + 10 tin gần nhất kèm nút ✅ Xác nhận / ❌ Huỷ (chỉ người gõ lệnh hoặc admin nhóm bấm được)')}</div>` : ''}
+        ${c.can_confirm ? `<div class="card" style="box-shadow:none">${sw('confirm', st.confirm, '🛡 Xác nhận 2 lớp', 'Gõ lệnh xong bot chưa xử lý ngay: gửi vào nhóm thông tin người bị xử lý + 10 tin gần nhất kèm nút ✅ Xác nhận / ❌ Huỷ (chỉ người gõ lệnh bấm được)')}</div>` : ''}
         <div class="field"><span class="lbl">Tên thay thế (tối đa 5)</span>
           <div class="row wrap" style="gap:6px;margin-bottom:8px">${st.aliases.length ? st.aliases.map((a, i) => `<span class="badge blue mono" style="font-size:13px;padding:4px 6px 4px 10px">/${esc(a)}<button type="button" class="btn icon sm ghost" data-rmalias="${i}" style="width:22px;height:22px" aria-label="Xoá">${icon('x', 'sm')}</button></span>`).join('') : '<span class="xs muted">Chưa có, đang dùng tên gốc /' + esc(c.original) + '</span>'}</div>
           <div class="row"><div class="input-icon grow"><span style="position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:700;color:var(--muted)">/</span><input class="input mono" id="newalias" placeholder="VD: canhan" style="padding-left:28px" autocapitalize="off" maxlength="32"></div><button type="button" class="btn soft" data-addalias>${icon('plus', 'sm')}Thêm</button></div>
