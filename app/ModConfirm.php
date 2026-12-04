@@ -3,8 +3,8 @@ defined('APP') or exit;
 
 /**
  * Xác nhận 2 lớp cho hành động xử phạt của lệnh tự tạo (cảnh cáo / cấm chat / đuổi / cấm).
- * Thay vì xử lý ngay, bot gửi hồ sơ người bị xử lý + 10 tin nhắn gần nhất cho người kích hoạt
- * (chat riêng; chưa Start bot thì gửi trong nhóm) kèm nút ✅ Xác nhận / ❌ Huỷ.
+ * Thay vì xử lý ngay, bot gửi hồ sơ người bị xử lý + 10 tin nhắn gần nhất vào nhóm
+ * (reply tin bị xét, nhắc người kích hoạt) kèm nút ✅ Xác nhận / ❌ Huỷ.
  * Chỉ người kích hoạt hoặc quản trị viên nhóm bấm được. Yêu cầu hết hạn sau 24 giờ.
  */
 class ModConfirm
@@ -31,21 +31,17 @@ class ModConfirm
             ['text' => '✅ Xác nhận ' . mb_strtolower(self::LABEL[$type][2]), 'callback_data' => "mc:ok:$id"],
             ['text' => '❌ Huỷ', 'callback_data' => "mc:no:$id"],
         ]]];
-        // Lớp 1: gửi riêng cho người kích hoạt
-        $res = $api->trySend($actorMember['tg_user_id'], $text, ['reply_markup' => $kb, 'link_preview_options' => ['is_disabled' => true]]);
-        $where = 'dm';
-        if (empty($res['message_id'])) {
-            // Chưa Start bot: gửi trong nhóm, nhắc người kích hoạt
-            $extra = ['reply_markup' => $kb, 'link_preview_options' => ['is_disabled' => true]];
-            if (isset($msg['message_thread_id']) && !empty($msg['is_topic_message'])) $extra['message_thread_id'] = $msg['message_thread_id'];
-            $res = $api->trySend($group['chat_id'], Repo::mention($actorMember) . " cần xác nhận:\n\n" . $text, $extra);
-            $where = 'group';
-        }
+        // Gửi ngay trong nhóm (reply tin bị xét nếu còn), nhắc người kích hoạt
+        $extra = ['reply_markup' => $kb, 'link_preview_options' => ['is_disabled' => true]];
+        $replyTo = $evidence['message_id'] ?? null;
+        if ($replyTo) $extra['reply_parameters'] = ['message_id' => (int)$replyTo, 'allow_sending_without_reply' => true];
+        if (isset($msg['message_thread_id']) && !empty($msg['is_topic_message'])) $extra['message_thread_id'] = $msg['message_thread_id'];
+        $res = $api->trySend($group['chat_id'], Repo::mention($actorMember) . " cần xác nhận:\n\n" . $text, $extra);
         if (empty($res['message_id'])) {
             DB::run("UPDATE mod_confirms SET status = 'failed' WHERE id = ?", [$id]);
             return false;
         }
-        DB::run('UPDATE mod_confirms SET chat_id = ?, message_id = ? WHERE id = ?', [$res['chat']['id'] ?? ($where === 'dm' ? $actorMember['tg_user_id'] : $group['chat_id']), $res['message_id'], $id]);
+        DB::run('UPDATE mod_confirms SET chat_id = ?, message_id = ? WHERE id = ?', [$group['chat_id'], $res['message_id'], $id]);
         return true;
     }
 

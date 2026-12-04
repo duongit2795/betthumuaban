@@ -2085,7 +2085,7 @@
       if (a.type === 'tag') f += `<input class="input" data-af="${i}" data-k="tag" value="${esc(a.tag || '')}" maxlength="40" placeholder="Tag, VD: Top Fan (để trống = xoá tag)" style="margin-top:10px"><div class="xs muted" style="margin-top:4px">Tối đa 16 ký tự, không emoji. Dùng được biến, VD <code>Hạng {rank}</code>.</div>`;
       if (['warn', 'mute', 'kick', 'ban'].includes(a.type)) {
         f += `<input class="input" data-af="${i}" data-k="reason" value="${esc(a.reason || '')}" placeholder="Lý do (tuỳ chọn)" style="margin-top:10px">`;
-        f += `<label class="switch-row" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)"><div class="txt"><b>🛡 Xác nhận 2 lớp</b><span>Không xử lý ngay: bot gửi thông tin người này + 10 tin gần nhất cho người kích hoạt (chat riêng với bot) kèm nút ✅ Xác nhận / ❌ Huỷ</span></div>
+        f += `<label class="switch-row" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)"><div class="txt"><b>🛡 Xác nhận 2 lớp</b><span>Không xử lý ngay: bot gửi thông tin người này + 10 tin gần nhất vào nhóm kèm nút ✅ Xác nhận / ❌ Huỷ (chỉ người kích hoạt hoặc admin nhóm bấm được)</span></div>
           <div class="switch"><input type="checkbox" data-aconf="${i}" ${a.confirm ? 'checked' : ''}><span></span></div></label>`;
       }
       return `<div class="card card-pad" style="box-shadow:none;margin-bottom:10px;background:var(--surface-2)">
