@@ -63,6 +63,7 @@ class Commands
                 'aliases' => array_key_exists('aliases', $s) ? array_values($s['aliases']) : ($c[7] ?? []),
                 'keep_original' => array_key_exists('keep_original', $s) ? (bool)$s['keep_original'] : true,
                 'description' => ($s['description'] ?? '') !== '' ? $s['description'] : $c[2],
+                'confirm' => in_array($k, ModConfirm::ACTIONS, true) && !empty($s['confirm']), // xác nhận 2 lớp
             ];
         }
         return self::$cfg = $out;
@@ -145,6 +146,7 @@ class Commands
             'aliases' => $aliases,
             'keep_original' => $keep,
             'description' => $desc === self::CATALOG[$key][2] ? '' : $desc,
+            'confirm' => in_array($key, ModConfirm::ACTIONS, true) && !empty($in['confirm']),
         ];
         Settings::set('builtin_cmds', json_encode($all, JSON_UNESCAPED_UNICODE));
         self::$cfg = null;
@@ -172,6 +174,8 @@ class Commands
             'aliases' => $cfg['aliases'],
             'keep_original' => $cfg['keep_original'],
             'enabled' => $cfg['enabled'],
+            'confirm' => $cfg['confirm'],
+            'can_confirm' => in_array($key, ModConfirm::ACTIONS, true),
             'description' => $cfg['description'],
             'default_description' => $c[2],
             'detail' => $c[3],

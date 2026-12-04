@@ -689,6 +689,11 @@ class BotHandler
             $o['reason'] = $parts[1] ?? '';
             $cmd = 'points';
         }
+        if (in_array($cmd, ModConfirm::ACTIONS, true) && (Commands::config()[$cmd]['confirm'] ?? false)) {
+            $ok = ModConfirm::request($this->api, $group, $target, ['type' => $cmd, 'reason' => $o['reason'], 'minutes' => $o['minutes'] ?? null], $member, $actor, $o['evidence'], $msg, 'telegram');
+            if (!$ok) $this->reply($msg, '❌ Không gửi được yêu cầu xác nhận.');
+            return;
+        }
         $this->safe(fn() => Moderation::perform($cmd, $group, $o), $msg);
     }
 

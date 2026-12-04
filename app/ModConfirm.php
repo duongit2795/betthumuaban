@@ -14,7 +14,7 @@ class ModConfirm
     const LABEL = ['warn' => ['⚠️', 'CẢNH CÁO', 'Cảnh cáo'], 'mute' => ['🔇', 'CẤM CHAT', 'Cấm chat'], 'kick' => ['👢', 'ĐUỔI', 'Đuổi'], 'ban' => ['⛔', 'CẤM KHỎI NHÓM', 'Cấm']];
 
     /** Tạo yêu cầu xác nhận và gửi cho người kích hoạt. Trả về true nếu đã gửi được. */
-    public static function request(Telegram $api, array $group, array $subject, array $action, array $actorMember, string $actor, ?array $evidence, array $msg): bool
+    public static function request(Telegram $api, array $group, array $subject, array $action, array $actorMember, string $actor, ?array $evidence, array $msg, string $source = 'rule'): bool
     {
         $type = $action['type'];
         $id = DB::insert('mod_confirms', [
@@ -22,7 +22,7 @@ class ModConfirm
             'target_tg_id' => $subject['tg_user_id'],
             'actor_tg_id' => $actorMember['tg_user_id'],
             'action' => $type,
-            'payload' => json_encode(['actor' => $actor, 'reason' => (string)($action['reason'] ?? ''), 'minutes' => $action['minutes'] ?? null, 'evidence' => $evidence], JSON_UNESCAPED_UNICODE),
+            'payload' => json_encode(['actor' => $actor, 'reason' => (string)($action['reason'] ?? ''), 'minutes' => $action['minutes'] ?? null, 'evidence' => $evidence, 'source' => $source], JSON_UNESCAPED_UNICODE),
             'status' => 'pending',
             'created_at' => now(),
         ]);
@@ -71,7 +71,7 @@ class ModConfirm
             . '📥 Vào nhóm: ' . $date($m['joined_at'] ?? null) . ' · 🕒 Hoạt động: ' . $date($m['last_active'] ?? null) . "\n"
             . ($web ? '🌐 Tài khoản web: ' . tg_esc($web['username']) . "\n" : '')
             . "📜 Lịch sử: $hist\n";
-        if ($type === 'mute') $t .= '⏱ Thời hạn: ' . Moderation::duration((int)($action['minutes'] ?? 60)) . "\n";
+        if ($type === 'mute') $t .= '⏱ Thời hạn: ' . Moderation::duration((int)($action['minutes'] ?? (Repo::settings($group)['mute_minutes'] ?? 60))) . "\n";
         if (!empty($action['reason'])) $t .= '📝 Lý do: ' . tg_esc($action['reason']) . "\n";
         if ($ev && (($ev['text'] ?? '') !== '' || !empty($ev['media']))) {
             $t .= "\n💬 <b>Tin nhắn bị xét:</b>\n<blockquote>" . tg_esc(mb_substr(trim(($ev['media'] && ($ev['kind'] ?? '') !== 'text' ? $ev['media'] . ' ' : '') . ($ev['text'] !== $ev['media'] ? $ev['text'] : '')), 0, 300)) . '</blockquote>';
@@ -138,7 +138,7 @@ class ModConfirm
                 'tgUserId' => $c['target_tg_id'],
                 'actor' => ($p['actor'] ?? 'Lệnh tự tạo') . ' · xác nhận bởi ' . $who,
                 'actorTgId' => $from['id'],
-                'source' => 'rule',
+                'source' => $p['source'] ?? 'rule',
                 'evidence' => $p['evidence'] ?? null,
                 'reason' => (string)($p['reason'] ?? ''),
                 'minutes' => $p['minutes'] ?? null,
