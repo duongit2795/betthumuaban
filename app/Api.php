@@ -127,6 +127,10 @@ class Api
             'amnesty/search' => 'amnestySearch',
             'amnesty/do' => 'amnestyDo',
             'amnesty/lookup' => 'amnestyLookup',
+            'amnesty/link' => 'amnestyLinkCreate',
+            'amnesty/link/paid' => 'amnestyLinkPaid',
+            'ax' => 'axView',
+            'ax/check' => 'axCheck',
             'hateban' => 'hateban',
             'hateban/lookup' => 'hatebanLookup',
             'hateban/do' => 'hatebanDo',
@@ -1078,6 +1082,13 @@ class Api
             'logs' => $this->formatLogs($logs),
             'other_groups' => array_map(fn($r) => ['id' => (int)$r['id'], 'title' => $r['title'], 'points' => (int)$r['points'], 'status' => $r['status']], $other),
             'web_user' => $webUser,
+            // Link Ân Xá: người đang bị xử lý + đã bật ân xá & có tài khoản nhận tiền
+            'amnesty_link' => !$m['is_bot'] && Amnesty::punishments($m) ? [
+                'available' => Amnesty::config($sp = Space::ofGroup($g))['enabled'] && ($w = Wallet::config($sp))['enabled'] && $w['account_no'] !== '',
+                'auto' => Wallet::config($sp)['has_api'],
+                'price' => Amnesty::combo($m)['price'] ?? null,
+                'last' => AmnestyLink::forMember((int)$m['id']),
+            ] : null,
         ];
     }
 
@@ -2100,6 +2111,33 @@ class Api
         $u = Auth::requireUser();
         $r = Amnesty::perform($u, $this->int('member_id'), (string)$this->in('kind'), (bool)$this->in('by_id'));
         return ['balance' => $r['balance'], 'price' => $r['price'], 'label' => $r['label'], 'invite_link' => $r['invite_link'], 'member' => $this->memberRow($r['member'])];
+    }
+
+    // ================= Link Ân Xá =================
+    /** Admin tạo link ân xá cho 1 thành viên (màn xem thông tin thành viên) */
+    private function amnestyLinkCreate(): array
+    {
+        $m = DB::get('SELECT * FROM tg_members WHERE id = ?', [$this->int('id')]) ?: fail('Không tìm thấy thành viên', 404);
+        $u = $this->gate('moderate', ['id' => (int)$m['group_id']]);
+        return AmnestyLink::row(AmnestyLink::create($u, $m));
+    }
+
+    private function amnestyLinkPaid(): array
+    {
+        $l = DB::get('SELECT * FROM amnesty_links WHERE id = ?', [$this->int('id')]) ?: fail('Không tìm thấy link', 404);
+        $u = $this->gate('moderate', ['id' => (int)$l['group_id']]);
+        return AmnestyLink::row(AmnestyLink::markPaid($l, $u['username']));
+    }
+
+    /** Công khai (không cần đăng nhập): người được ân xá mở link. confirm=1 → kèm thông tin chuyển khoản */
+    private function axView(): array
+    {
+        return AmnestyLink::open((string)$this->in('t', ''), (bool)$this->in('confirm'));
+    }
+
+    private function axCheck(): array
+    {
+        return AmnestyLink::check((string)$this->in('t', ''));
     }
 
     // ================= Band người bạn ghét =================

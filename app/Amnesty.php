@@ -194,38 +194,55 @@ class Amnesty
             ['group_id' => (int)$group['id'], 'member_id' => (int)$m['id'], 'tg_user_id' => (string)$m['tg_user_id'], 'kind' => $kind, 'parts' => array_keys($parts)], $sp);
         $txId = (int)DB::val("SELECT MAX(id) FROM wallet_tx WHERE user_id = ? AND type = 'amnesty'", [$u['id']]);
 
-        // 2. Thực hiện từng phần; phần đầu (thao tác Telegram) lỗi → hoàn toàn bộ tiền
+        // 2-4. Gỡ hình phạt + thông báo; phần đầu (thao tác Telegram) lỗi → hoàn toàn bộ tiền
+        try {
+            $g = self::grant($group, $m, $cfg, $parts, $price, $payer, $u['tg_user_id'] ?: null, $self);
+        } catch (AmnestyFailed $e) {
+            DB::run("UPDATE wallet_tx SET type = 'amnesty_fail' WHERE id = ?", [$txId]); // không tính vào doanh thu ân xá
+            Wallet::credit((int)$u['id'], $price, 'refund', "Hoàn tiền ân xá thất bại — $who", null, ['error' => mb_substr($e->getMessage(), 0, 200)], $sp);
+            throw new HttpError('Không thực hiện được trên Telegram (' . $e->getMessage() . '). Đã hoàn lại ' . Wallet::money($price) . ' vào ví.');
+        }
+        [$after, $kindText, $invite] = [$g['member'], $g['label'], $g['invite_link']];
+        $api = Repo::apiForGroup($group);
+        if ($api && !$self && $u['tg_user_id']) {
+            $api->trySend($u['tg_user_id'], "🕊 Bạn đã ân xá <b>" . tg_esc($who) . "</b> ($kindText) — " . Wallet::money($price) . "\n💳 Số dư còn: <b>" . Wallet::money($balance) . '</b>');
+        }
+        return ['member' => $after, 'balance' => $balance, 'price' => $price, 'invite_link' => $invite, 'label' => $kindText, 'space' => $sp];
+    }
+
+    /**
+     * Gỡ các hình phạt + link mời + thông báo nhóm + nhắn riêng người được ân xá (đã thu tiền xong).
+     * Phần đầu (thao tác Telegram) lỗi → ném AmnestyFailed để bên gọi hoàn tiền / xử lý.
+     * Trả về [member, label, invite_link, done]
+     */
+    public static function grant(array $group, array $m, array $cfg, array $parts, int $price, string $payer, ?string $payerTg, bool $self, string $via = ''): array
+    {
+        [, , $icon] = self::ALL;
+        $who = Repo::name($m);
         $after = $m;
         $done = [];
         foreach ($parts as $k => $desc) {
             try {
                 $after = Moderation::perform(self::KINDS[$k][0], $group, [
-                    'tgUserId' => $m['tg_user_id'], 'actor' => $payer . ' (ân xá)', 'source' => 'amnesty', 'actorTgId' => $u['tg_user_id'],
-                    'reason' => 'Ân xá toàn bộ, trả phí ' . Wallet::money($price) . ($self ? ' (tự ân xá)' : ''), 'notify' => false,
-                    'meta' => ['amnesty' => ['kind' => $kind, 'part' => $k, 'price' => $price, 'payer_id' => (int)$u['id'], 'payer' => $payer, 'self' => $self, 'before' => $desc]],
+                    'tgUserId' => $m['tg_user_id'], 'actor' => $payer . ' (ân xá)', 'source' => 'amnesty', 'actorTgId' => $payerTg,
+                    'reason' => 'Ân xá toàn bộ, trả phí ' . Wallet::money($price) . ($self ? ' (tự ân xá)' : '') . ($via ? " · $via" : ''), 'notify' => false,
+                    'meta' => ['amnesty' => ['kind' => 'all', 'part' => $k, 'price' => $price, 'payer' => $payer, 'self' => $self, 'before' => $desc, 'via' => $via ?: null]],
                 ]);
                 $done[$k] = $desc;
             } catch (Throwable $e) {
-                if (!$done) {
-                    DB::run("UPDATE wallet_tx SET type = 'amnesty_fail' WHERE id = ?", [$txId]); // không tính vào doanh thu ân xá
-                    $balance = Wallet::credit((int)$u['id'], $price, 'refund', "Hoàn tiền ân xá thất bại — $who", null, ['error' => mb_substr($e->getMessage(), 0, 200)], $sp);
-                    throw new HttpError('Không thực hiện được trên Telegram (' . $e->getMessage() . '). Đã hoàn lại ' . Wallet::money($price) . ' vào ví.');
-                }
+                if (!$done) throw new AmnestyFailed($e->getMessage());
                 // Phần sau lỗi (hiếm, chỉ là thao tác database): ghi nhật ký để admin xử lý
                 Repo::log((int)$group['id'], 'system', 'system', $m, 'Ân xá: lỗi khi ' . self::KINDS[$k][1] . ': ' . mb_substr($e->getMessage(), 0, 150));
             }
         }
         $kindText = self::comboLabel($done);
-
         $api = Repo::apiForGroup($group);
-        // 3. Gỡ cấm → tạo link mời dùng 1 lần cho thành viên
+        // Gỡ cấm → tạo link mời dùng 1 lần cho thành viên
         $invite = null;
         if (isset($done['unban']) && $cfg['invite'] && $api) {
             $r = $api->tryCall('createChatInviteLink', ['chat_id' => $group['chat_id'], 'name' => 'Ân xá ' . mb_substr($who, 0, 20), 'member_limit' => 1, 'expire_date' => now() + 86400 * 3]);
             $invite = $r['invite_link'] ?? ($group['username'] ? 'https://t.me/' . $group['username'] : null);
         }
-        // 4. Thông báo
-        $lines = implode("\n", array_map(fn($k) => self::KINDS[$k][2] . ' ' . self::KINDS[$k][1], array_keys($done)));
         if ($api) {
             if ($cfg['notify']) {
                 $vars = [
@@ -236,14 +253,14 @@ class Amnesty
                 ];
                 $api->trySend($group['chat_id'], strtr($cfg['message'], $vars));
             }
-            // Nhắn riêng cho người được ân xá (nếu họ đã mở bot)
+            $lines = implode("\n", array_map(fn($k) => self::KINDS[$k][2] . ' ' . self::KINDS[$k][1], array_keys($done)));
             $dm = "🕊 <b>Bạn đã được ân xá</b> trong nhóm <b>" . tg_esc($group['title']) . "</b>\n$lines" . ($self ? '' : "\n💝 Người ân xá: " . tg_esc($payer));
             if ($invite) $dm .= "\n\n🔗 Link vào lại nhóm (dùng 1 lần, hạn 3 ngày):\n$invite";
             $api->trySend($m['tg_user_id'], $dm);
-            if (!$self && $u['tg_user_id']) {
-                $api->trySend($u['tg_user_id'], "🕊 Bạn đã ân xá <b>" . tg_esc($who) . "</b> ($kindText) — " . Wallet::money($price) . "\n💳 Số dư còn: <b>" . Wallet::money($balance) . '</b>');
-            }
         }
-        return ['member' => $after, 'balance' => $balance, 'price' => $price, 'invite_link' => $invite, 'label' => $kindText, 'space' => $sp];
+        return ['member' => $after, 'label' => $kindText, 'invite_link' => $invite, 'done' => $done];
     }
 }
+
+/** Ân xá thất bại ngay ở thao tác Telegram đầu tiên (chưa gỡ được gì) */
+class AmnestyFailed extends RuntimeException {}

@@ -232,6 +232,16 @@ class Wallet
                 $res['unmatched']++;
                 continue;
             }
+            // Link Ân Xá (nội dung ANXA + mã) → tiền trả thẳng cho ân xá, không cộng ví
+            if ($link = AmnestyLink::matchPayment($t['description'], $sp)) {
+                try {
+                    DB::insert('bank_tx', ['txid' => $txid, 'amount' => $t['amount'], 'description' => $t['description'], 'tx_date' => $t['date'], 'space_id' => $sp, 'user_id' => null, 'status' => 'amnesty', 'created_at' => now()]);
+                } catch (PDOException $e) { continue; }
+                if (AmnestyLink::onPaid($link, $t['amount'], $txid)) { $res['credited']++; continue; }
+                DB::run("UPDATE bank_tx SET status = 'unmatched' WHERE txid = ?", [$txid]); // thiếu tiền / link đã trả → admin xử lý
+                $res['unmatched']++;
+                continue;
+            }
             $u = self::matchUser($t['description'], $sp);
             $ok = $u && !$u['disabled'] && $t['amount'] >= $c['min'];
             try {

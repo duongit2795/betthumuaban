@@ -123,7 +123,7 @@
     bot_add: ['Thêm bot', 'bot', 'blue'], bot_delete: ['Xoá bot', 'bot', 'red'], bot_on: ['Bật bot', 'power', 'green'], bot_off: ['Tắt bot', 'power', ''],
     rule: ['Lệnh tự tạo', 'terminal', 'blue'], ad_post: ['Quảng cáo', 'megaphone', 'blue'], username: ['Nhắc đặt username', 'user', 'amber'], login: ['Đăng nhập', 'key', 'green'], update: ['Cập nhật hệ thống', 'download', 'blue'], system: ['Hệ thống', 'settings', ''], pin: ['Ghim tin', 'pin', 'blue'], unpin: ['Bỏ ghim', 'pin', ''],
     gate: ['Chưa đủ điều kiện chat', 'lock', 'amber'], captcha: ['Captcha', 'shield', 'blue'], name_ban: ['Tên chứa từ cấm', 'shield', 'red'], call_admin: ['Gọi admin', 'alert', 'amber'], raid: ['Khoá chống raid', 'shield', 'red'], raid_end: ['Mở khoá chống raid', 'shield', 'green'], captcha_ok: ['Qua captcha', 'shield', 'green'], captcha_fail: ['Không qua captcha', 'shield', 'red'], exchange: ['Đổi điểm', 'refresh', 'green'], gift: ['Mã quà tặng', 'star', 'green'], vip: ['VIP', 'trophy', 'amber'], checkin: ['Điểm danh', 'calendar', 'green'], tag: ['Đổi tag', 'tagi', 'blue'], learn: ['Nhắc học tập', 'book', 'amber'], learn_done: ['Hoàn thành bài học', 'book', 'green'], mod_cancel: ['Huỷ xử phạt (xác nhận 2 lớp)', 'x', ''],
-    payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
+    amnesty_link: ['Tạo link ân xá', 'link', 'blue'], payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
   };
 
   // ================= State & API =================
@@ -302,6 +302,7 @@
     if (!S.status || !S.status.installed) {
       if (S.status && !S.status.installed) return renderInstall();
     }
+    if (path.startsWith('/ax/')) return renderAx(path.slice(4)); // Link Ân Xá: mở được khi chưa đăng nhập
     const publicPaths = ['/login', '/register'];
     if (!S.user && !publicPaths.includes(path)) {
       if (path !== '/') { try { sessionStorage.setItem('afterLogin', path); } catch {} } // VD link xin mở band trong nhóm → đăng nhập xong quay lại
@@ -436,6 +437,68 @@
   }
 
   // ================= Auth views =================
+  // ===== Link Ân Xá (công khai, không cần đăng nhập) =====
+  const copyTxt = (t) => {
+    const ok = () => toast('Đã sao chép');
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(ok, () => fallback());
+    fallback();
+    function fallback() { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); ok(); } catch { prompt('Sao chép:', t); } a.remove(); }
+  };
+  async function renderAx(token) {
+    stopTimers();
+    const draw = (inner) => authWrap(`<h1 class="center" style="font-size:22px">🕊 Link Ân Xá</h1><p class="center muted small" style="margin:4px 0 16px">${esc(S.site)}</p>${inner}`);
+    draw('<div class="skeleton" style="height:180px"></div>');
+    let d;
+    const load = async (confirm) => { d = await api('ax', undefined, { query: { t: token, confirm: confirm ? 1 : '' }, noRedirect: true }); };
+    const who = () => `<div class="card card-pad" style="box-shadow:none;background:var(--surface-2)">
+      <div class="row">${avatar(d.name, d.tg_user_id)}<div class="grow" style="min-width:0"><b class="ellipsis">${esc(d.name)}</b>
+      <div class="xs muted ellipsis">${d.username ? '@' + esc(d.username) + ' · ' : ''}${esc(d.group)}</div></div></div>
+      ${d.punishments.length ? `<div class="stack" style="gap:6px;margin-top:10px">${d.punishments.map((p) => `<div class="punish-row"><span class="p-ico">${p.icon}</span><div class="grow"><b class="small">${esc(p.label)}</b><div class="xs muted">${esc(p.desc)}</div></div></div>`).join('')}</div>` : ''}</div>`;
+    const show = () => {
+      if (d.status === 'done') {
+        return draw(`${who()}<div class="center" style="margin:18px 0 6px"><div style="font-size:52px">🎉</div><h2>Ân xá thành công</h2><p class="text-2 small">${esc(d.result || 'Đã gỡ hình phạt')}</p></div>
+          ${d.invite_link ? `<a class="btn primary block" href="${esc(d.invite_link)}" target="_blank" rel="noopener">${icon('send', 'sm')}Vào lại nhóm</a><div class="hint center" style="margin-top:6px">Link dùng 1 lần, hạn 3 ngày</div>` : ''}`);
+      }
+      if (d.status === 'paid') return draw(`${who()}<div class="alert warn" style="margin-top:14px">${icon('alert')}<div class="small">Đã nhận tiền nhưng chưa gỡ được hình phạt. ${esc(d.result || '')}</div></div>
+          <button class="btn primary block" style="margin-top:14px" data-check>${icon('refresh', 'sm')}Thử lại</button>`);
+      if (d.status !== 'pending') return draw(`${d.name ? who() : ''}<div class="alert info" style="margin-top:14px">${icon('info')}<div class="small">Link này ${d.status === 'expired' ? 'đã <b>hết hạn</b>' : 'không còn dùng được'}${d.result ? ': ' + esc(d.result) : ''}. Liên hệ admin nhóm để lấy link mới.</div></div>`);
+      if (!d.pay) {
+        return draw(`${who()}<dl class="kv" style="margin:16px 0"><dt>Phí ân xá</dt><dd><b style="font-size:18px">${money(d.price)}</b></dd><dt>Hạn link</dt><dd>${fmtDate(d.expires_at, true)}</dd></dl>
+          <div class="xs muted" style="margin-bottom:12px">Ân xá sẽ gỡ <b>toàn bộ</b> hình phạt ở trên. Bấm xác nhận để lấy mã QR chuyển khoản.</div>
+          <button class="btn primary block" style="height:46px" data-confirm>${icon('heart', 'sm')}Xác nhận ân xá · ${money(d.price)}</button>`);
+      }
+      const p = d.pay;
+      return draw(`${who()}
+        <div class="center" style="margin:14px 0 8px">${p.qr ? `<img src="${esc(p.qr)}" alt="QR" style="width:100%;max-width:260px;border-radius:12px;background:#fff">` : ''}</div>
+        <dl class="kv" style="margin:0 0 12px">
+          <dt>Ngân hàng</dt><dd>${esc(p.bank)}</dd>
+          <dt>Số tài khoản</dt><dd><b class="mono">${esc(p.account_no)}</b> <button class="btn icon sm ghost" data-cp="${esc(p.account_no)}">${icon('copy', 'sm')}</button></dd>
+          ${p.account_name ? `<dt>Chủ tài khoản</dt><dd>${esc(p.account_name)}</dd>` : ''}
+          <dt>Số tiền</dt><dd><b>${money(d.price)}</b> <button class="btn icon sm ghost" data-cp="${d.price}">${icon('copy', 'sm')}</button></dd>
+          <dt>Nội dung</dt><dd><b class="mono" style="color:var(--danger)">${esc(p.content)}</b> <button class="btn icon sm ghost" data-cp="${esc(p.content)}">${icon('copy', 'sm')}</button></dd>
+        </dl>
+        <div class="alert warn" style="margin-bottom:12px">${icon('alert')}<div class="xs">Chuyển <b>đúng số tiền</b> và ghi <b>đúng nội dung ${esc(p.content)}</b> để hệ thống tự nhận.</div></div>
+        <button class="btn primary block" style="height:46px" data-check>${icon('check', 'sm')}Tôi đã chuyển tiền</button>
+        <div data-msg style="margin-top:10px"></div>
+        ${d.auto ? '' : '<div class="xs muted center" style="margin-top:8px">Admin sẽ xác nhận khi nhận được tiền.</div>'}`);
+    };
+    try { await load(false); show(); } catch (e) { return draw(`<div class="alert err">${icon('alert')}<div class="small">${esc(e.message)}</div></div>`); }
+    $('#app').onclick = (e) => {
+      const cp = e.target.closest('[data-cp]');
+      if (cp) return copyTxt(cp.dataset.cp);
+      const c = e.target.closest('[data-confirm]');
+      if (c) return withBtn(c, async () => { try { await load(true); show(); } catch (err) { toast(err.message, 'err'); } });
+      const k = e.target.closest('[data-check]');
+      if (k) return withBtn(k, async () => {
+        try {
+          d = await api('ax/check', { t: token }, { noRedirect: true });
+          if (d.status === 'pending') { show(); $('[data-msg]').innerHTML = `<div class="alert info">${icon('info')}<div class="small">Chưa thấy tiền về. Ngân hàng có thể chậm 1–2 phút, bấm kiểm tra lại sau ít phút.</div></div>`; }
+          else show();
+        } catch (err) { toast(err.message, 'err'); }
+      });
+    };
+  }
+
   function authWrap(inner) {
     $('#app').innerHTML = `<div class="auth"><div class="auth-card fade-in">
       <img class="auth-logo" src="assets/icon.svg" alt="">
@@ -896,6 +959,15 @@
         return list.length ? `<div class="actions" style="margin-bottom:14px">${list.join('')}</div>`
           : `<div class="alert info" style="margin-bottom:14px">${icon('lock')}<div class="small">${protect ? 'Không thể xử lý quản trị viên của nhóm.' : 'Bạn chỉ có quyền xem.'}</div></div>`;
       })()}
+      ${d.amnesty_link && can('moderate') ? `<div class="card card-pad" style="margin-bottom:14px">
+        <div class="row between"><b>🔗 Link Ân Xá</b>${d.amnesty_link.price ? `<span class="badge amber">${money(d.amnesty_link.price)}</span>` : ''}</div>
+        ${d.amnesty_link.available ? `<div class="xs muted" style="margin:4px 0 10px">Copy link gửi cho thành viên: họ mở link, xác nhận ân xá, chuyển khoản qua QR rồi bấm <b>Tôi đã chuyển tiền</b> — ${d.amnesty_link.auto ? 'hệ thống tự kiểm tra và gỡ hình phạt' : '<b>chưa có API ngân hàng</b> nên không tự kiểm tra được'}.</div>
+          ${d.amnesty_link.last && d.amnesty_link.last.status !== 'pending' ? `<div class="xs" style="margin-bottom:8px">Link gần nhất: <b>${esc(d.amnesty_link.last.status_label)}</b>${d.amnesty_link.last.result ? ' · ' + esc(d.amnesty_link.last.result) : ''}</div>` : ''}
+          ${d.amnesty_link.last && d.amnesty_link.last.status === 'pending' ? `<div class="code-box" style="font-size:12px;letter-spacing:0;margin-bottom:8px"><span class="ellipsis">${esc(d.amnesty_link.last.url)}</span></div><div class="xs muted" style="margin-bottom:8px">Chờ thanh toán · hết hạn ${fmtDate(d.amnesty_link.last.expires_at, true)}</div>` : ''}
+          ${d.amnesty_link.last && ['pending', 'paid'].includes(d.amnesty_link.last.status) ? `<button class="btn soft block" style="margin-bottom:8px" data-axpaid="${d.amnesty_link.last.id}">${icon('check', 'sm')}Đã nhận tiền → ân xá ngay (xác nhận tay)</button>` : ''}
+          <button class="btn primary block" data-axlink>${icon('copy', 'sm')}${d.amnesty_link.last && d.amnesty_link.last.status === 'pending' ? 'Copy link ân xá' : 'Tạo & copy link ân xá'}</button>`
+        : `<div class="xs muted" style="margin-top:4px">Cần bật <b>Ân xá</b> và <b>Nạp tiền</b> (có tài khoản ngân hàng) ở trang <a href="#/payments">Nạp tiền & ân xá</a>.</div>`}
+      </div>` : ''}
       ${m.status === 'muted' ? `<div class="alert warn" style="margin-bottom:12px">${icon('mute')}<div>Cấm chat ${m.muted_until ? 'đến ' + fmtDate(m.muted_until, true) : 'vĩnh viễn'}</div></div>` : ''}
       ${m.note ? `<div class="alert info" style="margin-bottom:12px">${icon('note')}<div style="white-space:pre-wrap">${esc(m.note)}</div></div>` : ''}
       <dl class="kv card card-pad" style="margin:0 0 14px">
@@ -908,6 +980,19 @@
       <div class="list">${d.logs.length ? d.logs.map(logItem).join('') : empty('list', 'Chưa có lịch sử')}</div>`;
     sheet(html, (el, close) => {
       el.addEventListener('click', async (e) => {
+        const ax = e.target.closest('[data-axlink]');
+        if (ax) return withBtn(ax, async () => {
+          try { const r = await api('amnesty/link', { id: m.id }); copyTxt(r.url); close(); openMember(id, onChange); }
+          catch (err) { toast(err.message, 'err'); }
+        });
+        const axp = e.target.closest('[data-axpaid]');
+        if (axp) {
+          if (!confirm('Xác nhận bạn ĐÃ NHẬN đủ tiền ân xá? Bot sẽ gỡ hình phạt ngay.')) return;
+          return withBtn(axp, async () => {
+            try { const r = await api('amnesty/link/paid', { id: +axp.dataset.axpaid }); toast(r.status === 'done' ? 'Đã ân xá' : (r.result || r.status_label), r.status === 'done' ? undefined : 'err'); close(); onChange?.(); openMember(id, onChange); }
+            catch (err) { toast(err.message, 'err'); }
+          });
+        }
         const b = e.target.closest('[data-a]');
         if (!b) return;
         const a = b.dataset.a;
@@ -3405,7 +3490,7 @@
   }, 'Band người bạn ghét');
 
   // ================= Admin: nạp tiền & ân xá =================
-  const BANK_ST = { credited: ['Đã cộng', 'green'], unmatched: ['Không khớp', 'red'], below_min: ['Dưới mức tối thiểu', 'amber'], ignored: ['Bỏ qua', ''] };
+  const BANK_ST = { amnesty: ['Link ân xá', 'green'], credited: ['Đã cộng', 'green'], unmatched: ['Không khớp', 'red'], below_min: ['Dưới mức tối thiểu', 'amber'], ignored: ['Bỏ qua', ''] };
   const AMNESTY_VARS = [['{member}', 'Tag người được ân xá'], ['{member_name}', 'Tên người được ân xá'], ['{member_id}', 'ID Telegram'], ['{kind}', 'Loại ân xá'], ['{icon}', 'Biểu tượng loại'], ['{before}', 'Hình phạt trước đó'], ['{payer}', 'Người trả tiền'], ['{price}', 'Phí'], ['{group}', 'Tên nhóm'], ['{time}', 'Thời gian']];
 
   route('/payments', async () => {
