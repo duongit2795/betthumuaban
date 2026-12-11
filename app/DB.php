@@ -6,7 +6,7 @@ class DB
 {
     private static ?PDO $pdo = null;
     private static string $driver = 'sqlite';
-    const SCHEMA_VERSION = 27;
+    const SCHEMA_VERSION = 28;
 
     public static function connect(?array $c = null): PDO
     {
@@ -479,6 +479,23 @@ class DB
                 invite_link $str,
                 result TEXT
             )",
+            "CREATE TABLE IF NOT EXISTS donations (
+                id $pk,
+                token VARCHAR(32) NOT NULL UNIQUE,
+                space_id INT NOT NULL DEFAULT 0,
+                group_id INT,
+                user_id INT,
+                name $str,
+                anon INT NOT NULL DEFAULT 0,
+                message TEXT,
+                amount INT NOT NULL,
+                paid_amount INT NOT NULL DEFAULT 0,
+                status VARCHAR(12) NOT NULL DEFAULT 'pending',
+                created_at INT NOT NULL,
+                expires_at INT NOT NULL,
+                paid_at INT,
+                bank_txid VARCHAR(64)
+            )",
             "CREATE TABLE IF NOT EXISTS bot_starts (
                 bot_id INT NOT NULL,
                 tg_user_id $big NOT NULL,
@@ -628,6 +645,7 @@ class DB
             'idx_escrow_status' => 'escrow_deals (status)',
             'idx_tenant_orders' => 'tenant_orders (user_id, created_at)',
             'idx_amnesty_links' => 'amnesty_links (member_id, status)',
+            'idx_donations' => 'donations (space_id, status, paid_at)',
         ];
         foreach ($indexes as $name => $def) {
             try {

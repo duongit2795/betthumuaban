@@ -232,6 +232,15 @@ class Wallet
                 $res['unmatched']++;
                 continue;
             }
+            // Ủng hộ (nội dung UNGHO / UNGHO + mã) → ghi nhận donate, gửi lời cảm ơn vào nhóm
+            if (($dn = Donate::matchCode($t['description'])) && Donate::config($sp)['enabled_raw'] && ($dn[0] !== null || !self::matchUser($t['description'], $sp))) {
+                try {
+                    DB::insert('bank_tx', ['txid' => $txid, 'amount' => $t['amount'], 'description' => $t['description'], 'tx_date' => $t['date'], 'space_id' => $sp, 'user_id' => null, 'status' => 'donate', 'created_at' => now()]);
+                } catch (PDOException $e) { continue; }
+                Donate::onPaid($dn[0], $sp, $t['amount'], $txid);
+                $res['credited']++;
+                continue;
+            }
             // Link Ân Xá (nội dung ANXA + mã) → tiền trả thẳng cho ân xá, không cộng ví
             if ($link = AmnestyLink::matchPayment($t['description'], $sp)) {
                 try {

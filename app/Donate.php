@@ -1,0 +1,247 @@
+<?php
+defined('APP') or exit;
+
+/**
+ * Ủng hộ (donate): người ủng hộ nhập số tiền trên web → QR chuyển khoản nội dung UNGHO + mã.
+ * Đồng bộ ngân hàng thấy nội dung UNGHO… → ghi nhận, gửi lời cảm ơn + top ủng hộ vào nhóm kèm nút "Ủng hộ".
+ * Chuyển khoản ghi "UNGHO" không có mã hợp lệ vẫn được ghi nhận (Ẩn danh).
+ * Theo không gian (0 = web chính, N = khách thuê): tiền vào tài khoản ngân hàng nhận tiền của không gian đó.
+ */
+class Donate
+{
+    const CODE = 'UNGHO';
+    const TTL = 172800; // 2 ngày
+    const DEFAULT_MESSAGE = "💝 <b>CẢM ƠN ỦNG HỘ</b>\n🙏 {name} vừa ủng hộ <b>{amount}</b>\n{message}\n🏆 <b>Top ủng hộ</b>\n{top}";
+    const DEFAULT_BUTTON = '💝 Ủng hộ Domino';
+
+    public static function config(int $sp = 0): array
+    {
+        $g = fn($k, $d) => Space::get($k, $sp, $d);
+        $w = Wallet::config($sp);
+        return [
+            'enabled' => $g('donate_enabled', '0') === '1' && $w['account_no'] !== '',
+            'enabled_raw' => $g('donate_enabled', '0') === '1',
+            'min' => max(1000, (int)$g('donate_min', '10000')),
+            'button' => (string)($g('donate_button', '') ?: self::DEFAULT_BUTTON),
+            'message' => (string)($g('donate_message', '') ?: self::DEFAULT_MESSAGE),
+            'title' => (string)$g('donate_title', ''),
+            'groups' => array_values(array_filter(array_map('intval', json_decode((string)$g('donate_groups', '[]'), true) ?: []))),
+            'top' => max(3, min(20, (int)$g('donate_top', '5'))),
+            'auto' => $w['enabled'] && $w['has_api'],
+        ];
+    }
+
+    public static function saveConfig(array $in, int $sp = 0): array
+    {
+        if (array_key_exists('enabled', $in)) Space::set('donate_enabled', $sp, !empty($in['enabled']) ? '1' : '0');
+        if (isset($in['min'])) Space::set('donate_min', $sp, (string)max(1000, min(100000000, (int)$in['min'])));
+        if (isset($in['top'])) Space::set('donate_top', $sp, (string)max(3, min(20, (int)$in['top'])));
+        if (isset($in['button'])) { $b = trim(mb_substr((string)$in['button'], 0, 40)); Space::set('donate_button', $sp, $b === self::DEFAULT_BUTTON ? '' : $b); }
+        if (isset($in['title'])) Space::set('donate_title', $sp, trim(mb_substr((string)$in['title'], 0, 500)));
+        if (isset($in['message'])) { $m = trim((string)$in['message']); Space::set('donate_message', $sp, $m === self::DEFAULT_MESSAGE ? '' : mb_substr($m, 0, 2000)); }
+        if (isset($in['groups'])) {
+            $ids = array_values(array_unique(array_map('intval', array_filter((array)$in['groups'], 'is_numeric'))));
+            Space::set('donate_groups', $sp, json_encode($ids));
+        }
+        return self::config($sp);
+    }
+
+    public static function code(array $d): string
+    {
+        return self::CODE . (int)$d['id'];
+    }
+
+    /** Link trang ủng hộ (gắn nhóm nếu có để lời cảm ơn gửi đúng nhóm) */
+    public static function link(?array $group = null, int $sp = 0): string
+    {
+        return site_url() . '/#/donate' . ($group ? '/' . (int)$group['id'] : ($sp ? '/s' . $sp : ''));
+    }
+
+    /** Nhóm được chọn để gửi lời cảm ơn (đang hoạt động, thuộc không gian; admin giới hạn được) */
+    public static function groups(int $sp): array
+    {
+        $c = self::config($sp);
+        $rows = DB::all('SELECT g.id, g.title FROM tg_groups g WHERE g.active = 1 AND ' . Space::groupsSql($sp, 'g') . ' ORDER BY g.title');
+        if ($c['groups']) $rows = array_values(array_filter($rows, fn($g) => in_array((int)$g['id'], $c['groups'], true)));
+        return array_map(fn($g) => ['id' => (int)$g['id'], 'title' => $g['title']], $rows);
+    }
+
+    private static function displayName(array $d): string
+    {
+        return $d['anon'] ? 'Ẩn danh' : ($d['name'] !== '' && $d['name'] !== null ? $d['name'] : 'Ẩn danh');
+    }
+
+    /** Top người ủng hộ (cộng dồn theo tài khoản web, hoặc theo tên) */
+    public static function top(int $sp, int $limit = 10): array
+    {
+        $rows = DB::all("SELECT * FROM donations WHERE space_id = ? AND status = 'paid' ORDER BY id", [$sp]);
+        $agg = [];
+        foreach ($rows as $r) {
+            $name = self::displayName($r);
+            $key = $r['anon'] ? 'anon' : ($r['user_id'] ? 'u' . $r['user_id'] : 'n' . mb_strtolower($name));
+            $agg[$key] ??= ['name' => $name, 'total' => 0, 'count' => 0];
+            $agg[$key]['name'] = $name; // tên gần nhất
+            $agg[$key]['total'] += (int)$r['paid_amount'];
+            $agg[$key]['count']++;
+        }
+        usort($agg, fn($a, $b) => $b['total'] <=> $a['total']);
+        return array_slice(array_values($agg), 0, $limit);
+    }
+
+    public static function recent(int $sp, int $limit = 10): array
+    {
+        return array_map(fn($r) => ['name' => self::displayName($r), 'amount' => (int)$r['paid_amount'], 'message' => (string)$r['message'], 'paid_at' => (int)$r['paid_at'],
+            'group' => $r['group_title'] ?? null],
+            DB::all("SELECT d.*, g.title AS group_title FROM donations d LEFT JOIN tg_groups g ON g.id = d.group_id WHERE d.space_id = ? AND d.status = 'paid' ORDER BY d.paid_at DESC, d.id DESC LIMIT " . (int)$limit, [$sp]));
+    }
+
+    public static function stats(int $sp): array
+    {
+        return ['total' => (int)DB::val("SELECT COALESCE(SUM(paid_amount),0) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp]),
+            'count' => (int)DB::val("SELECT COUNT(*) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp])];
+    }
+
+    /** Dòng top cho tin nhắn Telegram */
+    public static function topText(int $sp, int $limit): string
+    {
+        $medal = ['🥇', '🥈', '🥉'];
+        $lines = [];
+        foreach (self::top($sp, $limit) as $i => $t) $lines[] = ($medal[$i] ?? ($i + 1) . '.') . ' ' . tg_esc($t['name']) . ' — <b>' . Wallet::money($t['total']) . '</b>';
+        return $lines ? implode("\n", $lines) : 'Chưa có ai ủng hộ';
+    }
+
+    /** Nút "Ủng hộ" dưới tin nhắn (Telegram chỉ nhận link https) */
+    public static function button(?array $group, int $sp): array
+    {
+        $url = self::link($group, $sp);
+        return str_starts_with($url, 'https://') ? ['reply_markup' => ['inline_keyboard' => [[['text' => self::config($sp)['button'], 'url' => $url]]]]] : [];
+    }
+
+    /** Tạo yêu cầu ủng hộ → trả về bản ghi (kèm token để kiểm tra) */
+    public static function create(?array $u, array $in): array
+    {
+        $gid = (int)($in['group_id'] ?? 0);
+        $group = $gid ? Repo::group($gid) : null;
+        if ($gid && (!$group || !$group['active'])) throw new HttpError('Nhóm không còn hoạt động');
+        $sp = $group ? Space::ofGroup($group) : max(0, (int)($in['sp'] ?? 0));
+        if ($sp && !Space::valid($sp)) throw new HttpError('Không tìm thấy', 404);
+        $c = self::config($sp);
+        if (!$c['enabled']) throw new HttpError('Tính năng ủng hộ đang tắt');
+        if ($group && !in_array((int)$group['id'], array_column(self::groups($sp), 'id'), true)) $group = null;
+        $amount = (int)preg_replace('/\D/', '', (string)($in['amount'] ?? ''));
+        if ($amount < $c['min']) throw new HttpError('Số tiền ủng hộ tối thiểu ' . Wallet::money($c['min']));
+        if ($amount > 500000000) throw new HttpError('Số tiền quá lớn');
+        $name = trim(mb_substr(strip_tags((string)($in['name'] ?? '')), 0, 40));
+        if ($name === '' && $u) $name = (string)($u['display_name'] ?: $u['username']);
+        $id = DB::insert('donations', [
+            'token' => bin2hex(random_bytes(12)), 'space_id' => $sp, 'group_id' => $group ? (int)$group['id'] : null,
+            'user_id' => $u ? (int)$u['id'] : null, 'name' => $name, 'anon' => !empty($in['anon']) ? 1 : 0,
+            'message' => trim(mb_substr(strip_tags((string)($in['message'] ?? '')), 0, 200)), 'amount' => $amount,
+            'status' => 'pending', 'created_at' => now(), 'expires_at' => now() + self::TTL,
+        ]);
+        return DB::get('SELECT * FROM donations WHERE id = ?', [$id]);
+    }
+
+    public static function byToken(string $token): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{24}$/', $token)) return null;
+        return DB::get('SELECT * FROM donations WHERE token = ?', [$token]);
+    }
+
+    /** Thông tin chuyển khoản + trạng thái cho trang web */
+    public static function view(array $d): array
+    {
+        $w = Wallet::config((int)$d['space_id']);
+        $q = http_build_query(array_filter(['amount' => (int)$d['amount'], 'addInfo' => self::code($d), 'accountName' => $w['account_name'] ?: null]));
+        return [
+            'token' => $d['token'], 'status' => $d['status'], 'amount' => (int)$d['amount'], 'paid_amount' => (int)$d['paid_amount'],
+            'name' => self::displayName($d), 'content' => self::code($d), 'auto' => $w['enabled'] && $w['has_api'],
+            'pay' => ['bank' => Wallet::BANKS[$w['bank']] ?? $w['bank'], 'account_no' => $w['account_no'], 'account_name' => $w['account_name'],
+                'qr' => $w['account_no'] ? 'https://img.vietqr.io/image/' . rawurlencode($w['bank']) . '-' . rawurlencode($w['account_no']) . '-compact2.png?' . $q : null],
+        ];
+    }
+
+    /** "Tôi đã chuyển tiền": đồng bộ ngân hàng ngay */
+    public static function check(string $token): array
+    {
+        $d = self::byToken($token) ?: throw new HttpError('Không tìm thấy lượt ủng hộ', 404);
+        if ($d['status'] === 'pending') {
+            $key = 'dncheck_' . $d['id'];
+            $last = (int)($_SESSION[$key] ?? 0);
+            if (now() - $last < 10) throw new HttpError('Vui lòng đợi ' . (10 - (now() - $last)) . ' giây rồi kiểm tra lại', 429);
+            $_SESSION[$key] = now();
+            Wallet::sync(true, (int)$d['space_id']);
+            $d = self::byToken($token);
+        }
+        return self::view($d);
+    }
+
+    /** Nội dung chuyển khoản có UNGHO? Trả về [có, mã|null] */
+    public static function matchCode(string $desc): ?array
+    {
+        $norm = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $desc));
+        if (!preg_match('/' . self::CODE . '(\d{0,9})/', $norm, $m)) return null;
+        return [$m[1] !== '' ? (int)$m[1] : null];
+    }
+
+    /** Gọi từ Wallet::sync: ghi nhận tiền ủng hộ (đã ghi bank_tx). */
+    public static function onPaid(?int $id, int $sp, int $amount, string $txid): array
+    {
+        $d = $id ? DB::get('SELECT * FROM donations WHERE id = ? AND space_id = ?', [$id, $sp]) : null;
+        if ($d && $d['status'] === 'pending'
+            && DB::run("UPDATE donations SET status = 'paid', paid_amount = ?, paid_at = ?, bank_txid = ? WHERE id = ? AND status = 'pending'", [$amount, now(), $txid, $d['id']])) {
+            $d = DB::get('SELECT * FROM donations WHERE id = ?', [$d['id']]);
+        } else {
+            // Không có mã / mã đã dùng → ghi lượt ủng hộ mới (giữ tên + nhóm của mã cũ nếu có)
+            $nid = DB::insert('donations', [
+                'token' => bin2hex(random_bytes(12)), 'space_id' => $sp, 'group_id' => $d['group_id'] ?? null, 'user_id' => $d['user_id'] ?? null,
+                'name' => $d['name'] ?? '', 'anon' => $d ? (int)$d['anon'] : 1, 'message' => '', 'amount' => $amount, 'paid_amount' => $amount,
+                'status' => 'paid', 'created_at' => now(), 'expires_at' => now(), 'paid_at' => now(), 'bank_txid' => $txid,
+            ]);
+            $d = DB::get('SELECT * FROM donations WHERE id = ?', [$nid]);
+        }
+        self::announce($d);
+        return $d;
+    }
+
+    /** Gửi lời cảm ơn vào nhóm (nhóm người ủng hộ chọn, không chọn thì các nhóm admin đã chọn) */
+    public static function announce(array $d): void
+    {
+        $sp = (int)$d['space_id'];
+        $c = self::config($sp);
+        $targets = $d['group_id'] ? [(int)$d['group_id']] : $c['groups'];
+        $text = strtr($c['message'], [
+            '{name}' => '<b>' . tg_esc(self::displayName($d)) . '</b>', '{amount}' => Wallet::money((int)$d['paid_amount']),
+            '{message}' => $d['message'] !== '' && $d['message'] !== null ? '💬 <i>' . tg_esc($d['message']) . "</i>\n" : '',
+            '{top}' => self::topText($sp, $c['top']), '{total}' => Wallet::money(self::stats($sp)['total']), '{time}' => date('H:i d/m/Y'),
+        ]);
+        foreach ($targets as $gid) {
+            $g = Repo::group($gid);
+            if (!$g || !$g['active']) continue;
+            $api = Repo::apiForGroup($g);
+            if ($api) $api->trySend($g['chat_id'], $text, self::button($g, $sp));
+        }
+        // Nhắn riêng cảm ơn người ủng hộ (nếu tài khoản web đã liên kết Telegram)
+        if ($d['user_id'] && ($tg = DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']])) && ($api = Space::api($sp))) {
+            $api->trySend($tg, '💝 Cảm ơn bạn đã ủng hộ <b>' . Wallet::money((int)$d['paid_amount']) . '</b>!');
+        }
+    }
+
+    /** Tin nhắn lệnh /ungho trong nhóm */
+    public static function botText(array $group): string
+    {
+        $sp = Space::ofGroup($group);
+        $c = self::config($sp);
+        if (!$c['enabled']) return '💝 Tính năng ủng hộ chưa được bật.';
+        $s = self::stats($sp);
+        $t = "💝 <b>ỦNG HỘ</b>" . ($c['title'] !== '' ? "\n" . tg_esc($c['title']) : '')
+            . "\n\n💰 Tổng đã nhận: <b>" . Wallet::money($s['total']) . "</b> · {$s['count']} lượt"
+            . "\n\n🏆 <b>Top ủng hộ</b>\n" . self::topText($sp, 10);
+        $recent = self::recent($sp, 5);
+        if ($recent) {
+            $t .= "\n\n🕒 <b>Gần đây</b>\n" . implode("\n", array_map(fn($r) => '• ' . tg_esc($r['name']) . ' — ' . Wallet::money($r['amount']), $recent));
+        }
+        $t .= "\n\n👉 Ủng hộ tại: " . tg_esc(self::link($group, $sp));
+        return $t;
+    }
+}
