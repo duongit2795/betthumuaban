@@ -132,6 +132,8 @@ class Api
             'donate/create' => 'donateCreate',
             'donate/check' => 'donateCheck',
             'donate/admin' => 'donateAdmin',
+            'donate/add' => 'donateAdd',
+            'donate/delete' => 'donateDelete',
             'amnesty/link/paid' => 'amnestyLinkPaid',
             'ax' => 'axView',
             'ax/check' => 'axCheck',
@@ -2164,6 +2166,20 @@ class Api
         return ['config' => Donate::config($sp) + ['default_message' => Donate::DEFAULT_MESSAGE, 'default_button' => Donate::DEFAULT_BUTTON, 'link' => Donate::link(null, $sp)],
             'all_groups' => array_map(fn($g) => ['id' => (int)$g['id'], 'title' => $g['title']], DB::all('SELECT g.id, g.title FROM tg_groups g WHERE g.active = 1 AND ' . Space::groupsSql($sp, 'g') . ' ORDER BY g.title')),
             'stats' => Donate::stats($sp), 'recent' => Donate::recent($sp, 30), 'top' => Donate::top($sp, 10)];
+    }
+
+    private function donateAdd(): array
+    {
+        [$u, $sp] = $this->spAdmin();
+        $d = Donate::addManual($sp, $this->in, $u['username']);
+        return ['id' => (int)$d['id']];
+    }
+
+    private function donateDelete(): array
+    {
+        [$u, $sp] = $this->spAdmin();
+        Donate::remove($sp, $this->int('id'), $u['username']);
+        return ['ok' => true];
     }
 
     // ================= Link Ân Xá =================

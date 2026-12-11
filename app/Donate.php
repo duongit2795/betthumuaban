@@ -126,7 +126,7 @@ class Donate
 
     public static function recent(int $sp, int $limit = 10): array
     {
-        return array_map(fn($r) => ['name' => self::displayName($r), 'username' => self::uname($r), 'amount' => (int)$r['paid_amount'], 'message' => (string)$r['message'], 'paid_at' => (int)$r['paid_at'],
+        return array_map(fn($r) => ['id' => (int)$r['id'], 'manual' => str_starts_with((string)$r['bank_txid'], 'manual:'), 'name' => self::displayName($r), 'username' => self::uname($r), 'amount' => (int)$r['paid_amount'], 'message' => (string)$r['message'], 'paid_at' => (int)$r['paid_at'],
             'group' => $r['group_title'] ?? null],
             DB::all("SELECT d.*, g.title AS group_title FROM donations d LEFT JOIN tg_groups g ON g.id = d.group_id WHERE d.space_id = ? AND d.status = 'paid' ORDER BY d.paid_at DESC, d.id DESC LIMIT " . (int)$limit, [$sp]));
     }
@@ -425,6 +425,41 @@ class Donate
         }
         self::announce($d);
         return $d;
+    }
+
+    /** Admin thêm lượt ủng hộ thủ công (tính vào tổng / top như lượt thật). $announce: gửi lời cảm ơn vào nhóm */
+    public static function addManual(int $sp, array $in, string $by): array
+    {
+        $amount = (int)preg_replace('/\D/', '', (string)($in['amount'] ?? ''));
+        if ($amount < 1000) throw new HttpError('Số tiền tối thiểu 1.000đ');
+        if ($amount > 500000000) throw new HttpError('Số tiền quá lớn');
+        $name = trim(mb_substr(strip_tags((string)($in['name'] ?? '')), 0, 40));
+        $username = self::cleanUsername((string)($in['username'] ?? ''));
+        $anon = !empty($in['anon']);
+        if ($name === '' && $username === '' && !$anon) throw new HttpError('Nhập tên hoặc @username (hoặc chọn ẩn danh)');
+        $gid = (int)($in['group_id'] ?? 0);
+        $g = $gid ? Repo::group($gid) : null;
+        if ($g && Space::ofGroup($g) !== $sp) $g = null;
+        $at = now();
+        if (!empty($in['date']) && ($t = strtotime((string)$in['date'])) && $t <= now()) $at = $t;
+        $id = DB::insert('donations', [
+            'token' => bin2hex(random_bytes(12)), 'space_id' => $sp, 'group_id' => $g ? (int)$g['id'] : null, 'name' => $name,
+            'username' => $username !== '' ? $username : null, 'anon' => $anon ? 1 : 0,
+            'message' => trim(mb_substr(strip_tags((string)($in['message'] ?? '')), 0, 200)), 'amount' => $amount, 'paid_amount' => $amount,
+            'status' => 'paid', 'created_at' => now(), 'expires_at' => now(), 'paid_at' => $at, 'bank_txid' => mb_substr("manual:$by", 0, 64),
+        ]);
+        $d = DB::get('SELECT * FROM donations WHERE id = ?', [$id]);
+        Repo::log($g ? (int)$g['id'] : null, $by, 'donate_add', null, 'Thêm ủng hộ thủ công: ' . self::displayName($d) . ' — ' . Wallet::money($amount));
+        if (!empty($in['announce'])) self::announce($d);
+        return $d;
+    }
+
+    /** Admin xoá 1 lượt ủng hộ (khỏi tổng / top) */
+    public static function remove(int $sp, int $id, string $by): void
+    {
+        $d = DB::get('SELECT * FROM donations WHERE id = ? AND space_id = ?', [$id, $sp]) ?: throw new HttpError('Không tìm thấy lượt ủng hộ', 404);
+        DB::run('DELETE FROM donations WHERE id = ?', [$id]);
+        Repo::log($d['group_id'] ? (int)$d['group_id'] : null, $by, 'donate_delete', null, 'Xoá lượt ủng hộ: ' . self::displayName($d) . ' — ' . Wallet::money((int)$d['paid_amount']));
     }
 
     /** Gửi lời cảm ơn vào nhóm (nhóm người ủng hộ chọn, không chọn thì các nhóm admin đã chọn) */
