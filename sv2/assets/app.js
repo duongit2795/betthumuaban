@@ -3776,7 +3776,7 @@
         <div class="card card-pad"><div class="xs muted">Link ủng hộ (gửi cho mọi người, không cần đăng nhập):</div><div class="code-box" style="font-size:12px;letter-spacing:0;margin-top:6px"><span class="ellipsis">${esc(dn.config.link)}</span><button type="button" class="btn icon sm ghost" data-cp2="${esc(dn.config.link)}">${icon('copy', 'sm')}</button></div>
           <div class="xs muted" style="margin-top:6px">Trong nhóm, gõ lệnh <b>/ungho</b> để bot gửi bảng top + nút ủng hộ. Nút dưới tin cảm ơn mở <b>chat riêng với bot</b>: chọn số tiền → bot gửi QR + nút <b>Tôi đã chuyển tiền</b>. Chuyển khoản ghi nội dung <b>UNGHO</b> (không cần mã) cũng được ghi nhận là ẩn danh.</div></div>
         <form class="stack" id="fdnc">
-          <div class="card">${sw('enabled', dn.config.enabled_raw, 'Bật Ủng hộ', 'Hiện trang ủng hộ, nhận diện chuyển khoản nội dung UNGHO')}</div>
+          <div class="card">${sw('enabled', dn.config.enabled_raw, 'Bật Ủng hộ', 'Hiện trang ủng hộ, nhận diện chuyển khoản nội dung UNGHO')}${sw('image', dn.config.image, 'Gửi kèm ảnh bảng top', 'Lời cảm ơn và lệnh /ungho gửi kèm 1 ảnh bảng top ủng hộ')}</div>
           ${!w.account_no ? `<div class="alert warn">${icon('alert')}<div class="xs">Cần nhập <b>tài khoản ngân hàng</b> ở tab Nạp tiền. Muốn tự nhận diện tiền thì cần thêm <b>link API</b> và bật nạp tiền.</div></div>` : ''}
           <div class="card card-pad stack">
             <div class="grid grid-2">
@@ -3830,7 +3830,7 @@
           e.preventDefault();
           const f = formData(e.target);
           try {
-            await api('payments/save', { donate: { enabled: f.enabled, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng] } });
+            await api('payments/save', { donate: { enabled: f.enabled, image: f.image, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng] } });
             toast('Đã lưu'); await boot(); render();
           } catch (err) { toast(err.message, 'err'); }
         };
