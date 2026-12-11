@@ -577,7 +577,7 @@ class BotHandler
             switch ($cmd) {
                 case 'help':
                     $line = fn(string $k) => Commands::names($k) ? $c($k) . ' – ' . tg_esc(Commands::config()[$k]['description']) : null;
-                    $t = "📖 <b>Lệnh thành viên</b>\n" . implode("\n", array_filter(array_map($line, ['rules', 'me', 'top', 'checkin', 'admins', 'info', 'amnesty', 'id'])));
+                    $t = "📖 <b>Lệnh thành viên</b>\n" . implode("\n", array_filter(array_map($line, ['rules', 'me', 'top', 'checkin', 'admins', 'info', 'amnesty', 'donate', 'id'])));
                     $custom = Rules::helpLines($gid, $isAdmin);
                     if ($custom) $t .= "\n\n✨ <b>Lệnh riêng của nhóm</b>\n" . implode("\n", $custom);
                     if ($isAdmin) {
@@ -602,6 +602,9 @@ class BotHandler
                         if ($tm) $target = $tm;
                     }
                     $this->reply($msg, $this->profileText($group, $s, $target));
+                    return;
+                case 'donate':
+                    $this->reply($msg, Donate::botText($group), Donate::button($group, Space::ofGroup($group)));
                     return;
                 case 'amnesty':
                     $this->reply($msg, $this->amnestyText($group, $msg), $this->webButton('🕊 Mở trang Ân xá', '/amnesty'));

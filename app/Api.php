@@ -128,6 +128,10 @@ class Api
             'amnesty/do' => 'amnestyDo',
             'amnesty/lookup' => 'amnestyLookup',
             'amnesty/link' => 'amnestyLinkCreate',
+            'donate' => 'donateView',
+            'donate/create' => 'donateCreate',
+            'donate/check' => 'donateCheck',
+            'donate/admin' => 'donateAdmin',
             'amnesty/link/paid' => 'amnestyLinkPaid',
             'ax' => 'axView',
             'ax/check' => 'axCheck',
@@ -234,7 +238,7 @@ class Api
         $writeRoutes = ['install', 'auth/login', 'auth/register', 'auth/logout', 'me/update', 'me/link-code', 'me/unlink'];
         if (!isset($map[$route])) fail('Không tìm thấy API', 404);
         $fn = $map[$route];
-        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file'], true);
+        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file', 'donate/admin'], true);
         if ($isWrite && $this->method !== 'POST') fail('Phương thức không hợp lệ', 405);
         json_out(['ok' => true, 'data' => $this->$fn()]);
     }
@@ -279,6 +283,7 @@ class Api
             'wallet' => $any(fn($sp) => ($w = Wallet::config($sp))['enabled'] && $w['account_no'] !== ''),
             'amnesty' => $any(fn($sp) => Amnesty::config($sp)['enabled']),
             'hateban' => $any(fn($sp) => HateBan::config($sp)['enabled']),
+            'donate' => $any(fn($sp) => Donate::config($sp)['enabled']),
             'checkin' => GroupFeature::anyEnabled('checkin'),
             'tagshop' => MemberTag::config()['shop'],
             'exchange' => $any(fn($sp) => Exchange::config($sp)['enabled']),
@@ -2113,6 +2118,53 @@ class Api
         return ['balance' => $r['balance'], 'price' => $r['price'], 'label' => $r['label'], 'invite_link' => $r['invite_link'], 'member' => $this->memberRow($r['member'])];
     }
 
+    // ================= Ủng hộ (công khai, không cần đăng nhập) =================
+    private function donateSp(): array
+    {
+        $gid = $this->int('group_id');
+        $g = $gid ? Repo::group($gid) : null;
+        $sp = $g ? Space::ofGroup($g) : $this->int('sp');
+        if ($sp && !Space::valid($sp)) fail('Không tìm thấy', 404);
+        return [$sp, $g];
+    }
+
+    private function donateView(): array
+    {
+        [$sp, $g] = $this->donateSp();
+        $c = Donate::config($sp);
+        $u = Auth::user();
+        return [
+            'sp' => $sp, 'site' => Space::title($sp), 'enabled' => $c['enabled'], 'min' => $c['min'], 'title' => $c['title'], 'button' => $c['button'],
+            'groups' => $c['enabled'] ? Donate::groups($sp) : [], 'group_id' => $g ? (int)$g['id'] : null,
+            'stats' => Donate::stats($sp), 'top' => Donate::top($sp, 10), 'recent' => Donate::recent($sp, 10),
+            'me' => $u ? ($u['display_name'] ?: $u['username']) : '',
+        ];
+    }
+
+    private function donateCreate(): array
+    {
+        $key = 'donate_create';
+        $hits = array_filter((array)($_SESSION[$key] ?? []), fn($t) => $t > now() - 600);
+        if (count($hits) >= 10) fail('Tạo quá nhiều lượt, thử lại sau ít phút', 429);
+        $hits[] = now();
+        $_SESSION[$key] = array_values($hits);
+        return Donate::view(Donate::create(Auth::user(), $this->in));
+    }
+
+    private function donateCheck(): array
+    {
+        return Donate::check((string)$this->in('token', ''));
+    }
+
+    /** Admin: danh sách ủng hộ + cài đặt */
+    private function donateAdmin(): array
+    {
+        [$u, $sp] = $this->spAdmin();
+        return ['config' => Donate::config($sp) + ['default_message' => Donate::DEFAULT_MESSAGE, 'default_button' => Donate::DEFAULT_BUTTON, 'link' => Donate::link(null, $sp)],
+            'all_groups' => array_map(fn($g) => ['id' => (int)$g['id'], 'title' => $g['title']], DB::all('SELECT g.id, g.title FROM tg_groups g WHERE g.active = 1 AND ' . Space::groupsSql($sp, 'g') . ' ORDER BY g.title')),
+            'stats' => Donate::stats($sp), 'recent' => Donate::recent($sp, 30), 'top' => Donate::top($sp, 10)];
+    }
+
     // ================= Link Ân Xá =================
     /** Admin tạo link ân xá cho 1 thành viên (màn xem thông tin thành viên) */
     private function amnestyLinkCreate(): array
@@ -2231,6 +2283,7 @@ class Api
         if (is_array($this->in('wallet'))) Wallet::saveConfig($this->in('wallet'), $sp);
         if (is_array($this->in('amnesty'))) Amnesty::saveConfig($this->in('amnesty'), $sp);
         if (is_array($this->in('hateban'))) HateBan::saveConfig($this->in('hateban'), $sp);
+        if (is_array($this->in('donate'))) Donate::saveConfig($this->in('donate'), $sp);
         Repo::log(null, $me['username'], 'payments_settings', null, 'Cập nhật cài đặt nạp tiền / ân xá' . ($sp ? ' (khách thuê)' : ''));
         return ['wallet' => Wallet::config($sp), 'amnesty' => Amnesty::config($sp), 'hateban' => HateBan::config($sp)];
     }
