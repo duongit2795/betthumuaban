@@ -123,7 +123,7 @@
     bot_add: ['Thêm bot', 'bot', 'blue'], bot_delete: ['Xoá bot', 'bot', 'red'], bot_on: ['Bật bot', 'power', 'green'], bot_off: ['Tắt bot', 'power', ''],
     rule: ['Lệnh tự tạo', 'terminal', 'blue'], ad_post: ['Quảng cáo', 'megaphone', 'blue'], username: ['Nhắc đặt username', 'user', 'amber'], login: ['Đăng nhập', 'key', 'green'], update: ['Cập nhật hệ thống', 'download', 'blue'], system: ['Hệ thống', 'settings', ''], pin: ['Ghim tin', 'pin', 'blue'], unpin: ['Bỏ ghim', 'pin', ''],
     gate: ['Chưa đủ điều kiện chat', 'lock', 'amber'], captcha: ['Captcha', 'shield', 'blue'], name_ban: ['Tên chứa từ cấm', 'shield', 'red'], call_admin: ['Gọi admin', 'alert', 'amber'], raid: ['Khoá chống raid', 'shield', 'red'], raid_end: ['Mở khoá chống raid', 'shield', 'green'], captcha_ok: ['Qua captcha', 'shield', 'green'], captcha_fail: ['Không qua captcha', 'shield', 'red'], exchange: ['Đổi điểm', 'refresh', 'green'], gift: ['Mã quà tặng', 'star', 'green'], vip: ['VIP', 'trophy', 'amber'], checkin: ['Điểm danh', 'calendar', 'green'], tag: ['Đổi tag', 'tagi', 'blue'], learn: ['Nhắc học tập', 'book', 'amber'], learn_done: ['Hoàn thành bài học', 'book', 'green'], mod_cancel: ['Huỷ xử phạt (xác nhận 2 lớp)', 'x', ''],
-    amnesty_link: ['Tạo link ân xá', 'link', 'blue'], payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
+    amnesty_link: ['Tạo link ân xá', 'link', 'blue'], donate_add: ['Thêm ủng hộ', 'heart', 'green'], donate_delete: ['Xoá ủng hộ', 'trash', 'red'], payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
   };
 
   // ================= State & API =================
@@ -3710,7 +3710,24 @@
           </div>
           <button class="btn primary block">Lưu cài đặt ủng hộ</button>
         </form>
-        ${dn.recent.length ? `<div class="section-title"><h2>Ủng hộ gần đây</h2></div><div class="list">${dn.recent.map((r) => `<div class="list-item"><span class="log-ico red">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ' · ' + esc(r.group) : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}</div></div><b class="nowrap">${money(r.amount)}</b></div>`).join('')}</div>` : ''}
+        <form class="card card-pad stack" id="fdnadd">
+          <h3>➕ Thêm ủng hộ thủ công</h3>
+          <div class="xs muted">Ghi một lượt ủng hộ vào dữ liệu (tính vào tổng và top như lượt thật), VD ủng hộ tiền mặt hoặc chuyển khoản không đúng nội dung.</div>
+          <div class="grid grid-2">
+            <label class="field"><span class="lbl">Tên</span><input class="input" name="name" maxlength="40" placeholder="Tên hiển thị"></label>
+            <label class="field"><span class="lbl">@username</span><input class="input" name="username" maxlength="40" placeholder="@username" autocapitalize="off"></label>
+          </div>
+          <div class="grid grid-2">
+            <label class="field"><span class="lbl">Số tiền (đ)</span><input class="input" name="amount" inputmode="numeric" required placeholder="VD 100000"></label>
+            <label class="field"><span class="lbl">Thời gian</span><input class="input" type="datetime-local" name="date"></label>
+          </div>
+          <label class="field"><span class="lbl">Lời nhắn</span><input class="input" name="message" maxlength="200" placeholder="Không bắt buộc"></label>
+          <label class="field"><span class="lbl">Nhóm</span><select class="input" name="group_id"><option value="">— Không chọn —</option>${dn.all_groups.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join('')}</select></label>
+          <label class="row small" style="gap:8px"><input type="checkbox" name="anon"> Ẩn danh</label>
+          <label class="row small" style="gap:8px"><input type="checkbox" name="announce"> Gửi lời cảm ơn vào nhóm (kèm ảnh top)</label>
+          <button class="btn soft block">${icon('plus', 'sm')}Thêm ủng hộ</button>
+        </form>
+        ${dn.recent.length ? `<div class="section-title"><h2>Ủng hộ gần đây</h2></div><div class="list">${dn.recent.map((r) => `<div class="list-item"><span class="log-ico red">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ' · ' + esc(r.group) : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}${r.manual ? ' · <span class="badge amber" style="font-size:10px">Thêm tay</span>' : ''}</div></div><b class="nowrap">${money(r.amount)}</b><button type="button" class="btn icon sm ghost" data-dndel="${r.id}" title="Xoá">${icon('trash', 'sm')}</button></div>`).join('')}</div>` : ''}
       </div>
 
       <div class="hidden" data-pane="bank">
@@ -3735,8 +3752,23 @@
         $('[data-pane=donate]', root).addEventListener('click', (e) => {
           const c = e.target.closest('[data-cp2]'); if (c) return copyTxt(c.dataset.cp2);
           const g = e.target.closest('[data-dng]'); if (g) { const id = +g.dataset.dng; dng.has(id) ? dng.delete(id) : dng.add(id); g.classList.toggle('active', dng.has(id)); }
+          const del = e.target.closest('[data-dndel]');
+          if (del) {
+            if (!confirm('Xoá lượt ủng hộ này khỏi danh sách và bảng top?')) return;
+            return withBtn(del, async () => { try { await api('donate/delete', { id: +del.dataset.dndel }); toast('Đã xoá'); render(); } catch (err) { toast(err.message, 'err'); } });
+          }
           if (e.target.closest('[data-dnreset]')) { $('#fdnc textarea[name=message]', root).value = dn.config.default_message; toast('Đã đặt lại, bấm Lưu để áp dụng'); }
         });
+        $('#fdnadd', root).onsubmit = (e) => {
+          e.preventDefault();
+          const fm = e.target;
+          withBtn(fm.querySelector('button'), async () => {
+            try {
+              await api('donate/add', { ...formData(fm), anon: fm.anon.checked, announce: fm.announce.checked, group_id: +fm.group_id.value || '' });
+              toast(fm.announce.checked ? 'Đã thêm và gửi lời cảm ơn' : 'Đã thêm ủng hộ'); render();
+            } catch (err) { toast(err.message, 'err'); }
+          });
+        };
         $('#fdnc', root).onsubmit = async (e) => {
           e.preventDefault();
           const f = formData(e.target);
