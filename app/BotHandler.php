@@ -40,6 +40,7 @@ class BotHandler
         elseif (isset($u['callback_query'])) {
             $cbq = $u['callback_query'];
             if (ModConfirm::onCallback($this->api, $cbq)) return;   // xác nhận 2 lớp hành động xử phạt
+            if (Donate::onCallback($this->api, $this->bot, $cbq)) return; // ủng hộ qua chat riêng: chọn số tiền / đã chuyển tiền
             if (UnbanRequest::onCallback($this->api, $cbq)) return; // admin duyệt / từ chối yêu cầu mở band
             if (Escrow::onCallback($this->api, $cbq)) return;       // nút trong phòng giao dịch trung gian
             if ($cap = Captcha::onCallback($this->api, $cbq)) { $this->afterCaptcha($cap); return; }
@@ -769,6 +770,10 @@ class BotHandler
             else $key = Commands::resolve($typed, 'private');
         }
         $c = fn(string $k) => '/' . Commands::name($k);
+
+        // Ủng hộ: /start ungho_NHÓM (nút dưới tin cảm ơn / lệnh /ungho trong nhóm) hoặc /ungho [số tiền]
+        if ($payload !== null && preg_match('~^ungho(?:_(\d+))?$~', $payload, $dm)) { Donate::privateStart($this->api, $this->bot, $msg, (int)($dm[1] ?? 0), ''); return; }
+        if (isset($typed) && in_array($typed, Commands::names('donate'), true)) { Donate::privateStart($this->api, $this->bot, $msg, 0, $arg); return; }
 
         // Nút trên bàn phím bot (trang Bàn phím bot): trả lời / mở link, hoặc chuyển sang chức năng có sẵn
         if ($key === null && ($kbBtn = BotKeyboard::match($text))) {
