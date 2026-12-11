@@ -144,11 +144,103 @@ class Donate
         return $lines ? implode("\n", $lines) : 'Chưa có ai ủng hộ';
     }
 
-    /** Nút "Ủng hộ" dưới tin nhắn (Telegram chỉ nhận link https) */
+    /** Link mở chat riêng với bot của nhóm và chạy lệnh ủng hộ: t.me/bot?start=ungho_ID */
+    public static function botLink(?array $group): ?string
+    {
+        $botId = $group['bot_id'] ?? null;
+        $un = $botId ? DB::val('SELECT username FROM tg_bots WHERE id = ?', [$botId]) : null;
+        return $un ? 'https://t.me/' . $un . '?start=ungho' . ($group ? '_' . (int)$group['id'] : '') : null;
+    }
+
+    /** Nút dưới tin cảm ơn / lệnh /ungho: chuyển sang bot (chat riêng), kèm nút web nếu web chạy https */
     public static function button(?array $group, int $sp): array
     {
+        $rows = [];
+        if ($bl = self::botLink($group)) $rows[] = [['text' => self::config($sp)['button'], 'url' => $bl]];
         $url = self::link($group, $sp);
-        return str_starts_with($url, 'https://') ? ['reply_markup' => ['inline_keyboard' => [[['text' => self::config($sp)['button'], 'url' => $url]]]]] : [];
+        if (str_starts_with($url, 'https://')) $rows[] = [['text' => $bl ? '🌐 Ủng hộ trên web' : self::config($sp)['button'], 'url' => $url]];
+        return $rows ? ['reply_markup' => ['inline_keyboard' => $rows]] : [];
+    }
+
+    // ================= Ủng hộ ngay trong chat riêng với bot =================
+    const PRESETS = [20000, 50000, 100000, 200000, 500000];
+
+    /** Không gian + nhóm cho lượt ủng hộ qua bot */
+    private static function botTarget(array $bot, int $gid): array
+    {
+        $g = $gid ? Repo::group($gid) : null;
+        if ($g && (!$g['active'] || (int)$g['bot_id'] !== (int)$bot['id'])) $g = null;
+        $sp = $g ? Space::ofGroup($g) : (Tenant::botOwner((int)$bot['id']) ?? 0);
+        return [$sp, $g];
+    }
+
+    /** /ungho trong chat riêng (hoặc mở từ nút dưới tin cảm ơn): chọn số tiền, hoặc /ungho 50000 */
+    public static function privateStart(Telegram $api, array $bot, array $msg, int $gid, string $arg): void
+    {
+        [$sp, $g] = self::botTarget($bot, $gid);
+        $c = self::config($sp);
+        $chat = $msg['chat']['id'];
+        if (!$c['enabled']) { $api->trySend($chat, '💝 Tính năng ủng hộ chưa được bật.'); return; }
+        $amount = (int)preg_replace('/\D/', '', $arg);
+        if ($amount > 0) { self::botCreate($api, $bot, $msg['from'], $chat, $g ? (int)$g['id'] : 0, $amount); return; }
+        $s = self::stats($sp);
+        $t = "💝 <b>ỦNG HỘ" . ($g ? ' · ' . tg_esc($g['title']) : '') . "</b>" . ($c['title'] !== '' ? "\n" . tg_esc($c['title']) : '')
+            . "\n\n💰 Tổng đã nhận: <b>" . Wallet::money($s['total']) . "</b> · {$s['count']} lượt\n\n🏆 <b>Top ủng hộ</b>\n" . self::topText($sp, $c['top'])
+            . "\n\n👇 Chọn số tiền muốn ủng hộ, hoặc gõ <code>/" . Commands::name('donate') . " 30000</code> (tối thiểu " . Wallet::money($c['min']) . ')';
+        $btn = array_map(fn($a) => ['text' => Wallet::money($a), 'callback_data' => 'dn:a:' . ($g ? (int)$g['id'] : 0) . ':' . $a], array_values(array_filter(self::PRESETS, fn($a) => $a >= $c['min'])));
+        $api->trySend($chat, $t, ['reply_markup' => ['inline_keyboard' => array_chunk($btn, 3)]]);
+    }
+
+    /** Tạo lượt ủng hộ từ Telegram → gửi QR chuyển khoản + nút "Tôi đã chuyển tiền" */
+    public static function botCreate(Telegram $api, array $bot, array $from, $chat, int $gid, int $amount): void
+    {
+        [$sp, $g] = self::botTarget($bot, $gid);
+        $u = DB::get('SELECT * FROM app_users WHERE tg_user_id = ?', [$from['id']]);
+        try {
+            $d = self::create($u ?: null, ['amount' => $amount, 'sp' => $sp, 'group_id' => $g ? (int)$g['id'] : 0,
+                'name' => trim(($from['first_name'] ?? '') . ' ' . ($from['last_name'] ?? '')), 'username' => $from['username'] ?? '']);
+        } catch (HttpError $e) {
+            $api->trySend($chat, '❌ ' . tg_esc($e->getMessage()));
+            return;
+        }
+        DB::run('UPDATE donations SET tg_user_id = ? WHERE id = ?', [$from['id'], $d['id']]);
+        $v = self::view($d);
+        $p = $v['pay'];
+        $cap = "💝 <b>Ủng hộ " . Wallet::money($v['amount']) . "</b>\n\n🏦 " . tg_esc($p['bank']) . "\n💳 STK: <code>" . tg_esc($p['account_no']) . '</code>'
+            . ($p['account_name'] ? "\n👤 " . tg_esc($p['account_name']) : '') . "\n💰 Số tiền: <code>" . $v['amount'] . "</code>\n📝 Nội dung: <code>" . $v['content'] . '</code>'
+            . "\n\n⚠️ Ghi <b>đúng nội dung " . $v['content'] . "</b>. Chuyển xong bấm nút bên dưới.";
+        $kb = ['reply_markup' => ['inline_keyboard' => [[['text' => '✅ Tôi đã chuyển tiền', 'callback_data' => 'dn:c:' . $d['id']]]]]];
+        $sent = $p['qr'] ? $api->tryCall('sendPhoto', ['chat_id' => $chat, 'photo' => $p['qr'], 'caption' => $cap, 'parse_mode' => 'HTML'] + $kb) : null;
+        if (!$sent) $api->trySend($chat, $cap, $kb);
+    }
+
+    /** Nút trong chat riêng: dn:a:NHÓM:SỐTIỀN (chọn số tiền), dn:c:ID (tôi đã chuyển tiền) */
+    public static function onCallback(Telegram $api, array $bot, array $cb): bool
+    {
+        if (!preg_match('/^dn:(a|c):(\d+)(?::(\d+))?$/', (string)($cb['data'] ?? ''), $m)) return false;
+        $answer = fn(string $t, bool $alert = false) => $api->tryCall('answerCallbackQuery', ['callback_query_id' => $cb['id'], 'text' => $t, 'show_alert' => $alert]);
+        $chat = $cb['message']['chat']['id'] ?? $cb['from']['id'];
+        if ($m[1] === 'a') {
+            $answer('Đang tạo mã QR…');
+            self::botCreate($api, $bot, $cb['from'], $chat, (int)$m[2], (int)($m[3] ?? 0));
+            return true;
+        }
+        $d = DB::get('SELECT * FROM donations WHERE id = ?', [(int)$m[2]]);
+        if (!$d || (string)$d['tg_user_id'] !== (string)$cb['from']['id']) { $answer('Không tìm thấy lượt ủng hộ', true); return true; }
+        if ($d['status'] === 'pending') {
+            $wait = 10 - (now() - (int)$d['checked_at']);
+            if ($wait > 0) { $answer("Vui lòng đợi {$wait} giây rồi kiểm tra lại", true); return true; }
+            DB::run('UPDATE donations SET checked_at = ? WHERE id = ?', [now(), $d['id']]);
+            Wallet::sync(true, (int)$d['space_id']);
+            $d = DB::get('SELECT * FROM donations WHERE id = ?', [$d['id']]);
+        }
+        if ($d['status'] !== 'paid') {
+            $answer(Wallet::config((int)$d['space_id'])['has_api'] ? 'Chưa thấy tiền về. Ngân hàng có thể chậm 1–2 phút, bấm lại sau ít phút.' : 'Admin sẽ xác nhận khi nhận được tiền.', true);
+            return true;
+        }
+        $answer('Đã nhận tiền, cảm ơn bạn!');
+        if (isset($cb['message']['message_id'])) $api->tryCall('editMessageReplyMarkup', ['chat_id' => $chat, 'message_id' => $cb['message']['message_id'], 'reply_markup' => ['inline_keyboard' => []]]);
+        return true;
     }
 
     /** Tạo yêu cầu ủng hộ → trả về bản ghi (kèm token để kiểm tra) */
@@ -230,7 +322,7 @@ class Donate
             // Không có mã / mã đã dùng → ghi lượt ủng hộ mới (giữ tên + nhóm của mã cũ nếu có)
             $nid = DB::insert('donations', [
                 'token' => bin2hex(random_bytes(12)), 'space_id' => $sp, 'group_id' => $d['group_id'] ?? null, 'user_id' => $d['user_id'] ?? null,
-                'name' => $d['name'] ?? '', 'username' => $d['username'] ?? null, 'anon' => $d ? (int)$d['anon'] : 1, 'message' => '', 'amount' => $amount, 'paid_amount' => $amount,
+                'name' => $d['name'] ?? '', 'username' => $d['username'] ?? null, 'tg_user_id' => $d['tg_user_id'] ?? null, 'anon' => $d ? (int)$d['anon'] : 1, 'message' => '', 'amount' => $amount, 'paid_amount' => $amount,
                 'status' => 'paid', 'created_at' => now(), 'expires_at' => now(), 'paid_at' => now(), 'bank_txid' => $txid,
             ]);
             $d = DB::get('SELECT * FROM donations WHERE id = ?', [$nid]);
@@ -257,7 +349,8 @@ class Donate
             if ($api) $api->trySend($g['chat_id'], $text, self::button($g, $sp));
         }
         // Nhắn riêng cảm ơn người ủng hộ (nếu tài khoản web đã liên kết Telegram)
-        if ($d['user_id'] && ($tg = DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']])) && ($api = Space::api($sp))) {
+        $tg = $d['tg_user_id'] ?? null ?: ($d['user_id'] ? DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']]) : null);
+        if ($tg && ($api = Space::api($sp))) {
             $api->trySend($tg, '💝 Cảm ơn bạn đã ủng hộ <b>' . Wallet::money((int)$d['paid_amount']) . '</b>!');
         }
     }
@@ -276,7 +369,7 @@ class Donate
         if ($recent) {
             $t .= "\n\n🕒 <b>Gần đây</b>\n" . implode("\n", array_map(fn($r) => '• ' . str_replace(['<b>', '</b>'], '', self::tgWho($r['name'], $r['username'])) . ' — ' . Wallet::money($r['amount']), $recent));
         }
-        $t .= "\n\n👉 Ủng hộ tại: " . tg_esc(self::link($group, $sp));
+        $t .= "\n\n👇 Bấm nút bên dưới để ủng hộ qua bot" . (self::botLink($group) ? '' : ': ' . tg_esc(self::link($group, $sp)));
         return $t;
     }
 }
