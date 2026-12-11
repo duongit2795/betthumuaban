@@ -510,12 +510,10 @@ class Escrow
         if (!$w['account_no']) { self::say($d, '💳 Trung gian sẽ gửi thông tin chuyển khoản. Người mua chờ trung gian xác nhận nhé.'); return; }
         $text = "💳 <b>CHUYỂN TIỀN GDTG #{$d['id']}</b>\n🏦 " . tg_esc(Wallet::BANKS[$w['bank']] ?? $w['bank']) . "\n🔢 STK: <code>{$w['account_no']}</code>" . ($w['account_name'] ? "\n👤 " . tg_esc($w['account_name']) : '')
             . "\n💰 Số tiền: <b>" . self::vnd($left) . "</b>\n📝 Nội dung: <code>" . self::code($d) . "</code>\n\n⚠️ Chuyển <b>đúng nội dung</b>, chuyển xong bấm <b>💸 Tôi đã chuyển tiền</b>. Trung gian kiểm tra tài khoản và xác nhận. Chỉ chuyển vào tài khoản trong tin này.";
-        $qr = 'https://img.vietqr.io/image/' . rawurlencode($w['bank']) . '-' . rawurlencode($w['account_no']) . '-compact2.png?' . http_build_query(array_filter(['amount' => $left, 'addInfo' => self::code($d), 'accountName' => $w['account_name'] ?: null]));
         $room = self::room($d);
         $api = $room ? self::api($room) : null;
         if (!$api) return;
-        $r = $api->tryCall('sendPhoto', ['chat_id' => $room['chat_id'], 'photo' => $qr, 'caption' => $text, 'parse_mode' => 'HTML']);
-        if (!$r) self::say($d, $text);
+        QrCode::send($api, $room['chat_id'], $w, $left, self::code($d), $text);
     }
 
     /**

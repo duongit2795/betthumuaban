@@ -306,8 +306,9 @@ class Donate
             . ($p['account_name'] ? "\n👤 " . tg_esc($p['account_name']) : '') . "\n💰 Số tiền: <code>" . $v['amount'] . "</code>\n📝 Nội dung: <code>" . $v['content'] . '</code>'
             . "\n\n⚠️ Ghi <b>đúng nội dung " . $v['content'] . "</b>. Chuyển xong bấm nút bên dưới.";
         $kb = ['reply_markup' => ['inline_keyboard' => [[['text' => '✅ Tôi đã chuyển tiền', 'callback_data' => 'dn:c:' . $d['id']]]]]];
-        $sent = $p['qr'] ? $api->tryCall('sendPhoto', ['chat_id' => $chat, 'photo' => $p['qr'], 'caption' => $cap, 'parse_mode' => 'HTML'] + $kb) : null;
-        if (!$sent) $api->trySend($chat, $cap, $kb);
+        // Ảnh QR tạo tại máy chủ (img.vietqr.io giờ trả SVG — Telegram không nhận làm ảnh)
+        if ($p['account_no']) QrCode::send($api, $chat, Wallet::config((int)$d['space_id']), (int)$v['amount'], $v['content'], $cap, $kb);
+        else $api->trySend($chat, $cap, $kb);
     }
 
     /** Nút trong chat riêng: dn:a:NHÓM:SỐTIỀN (chọn số tiền), dn:c:ID (tôi đã chuyển tiền) */
