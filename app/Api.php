@@ -2138,6 +2138,7 @@ class Api
             'groups' => $c['enabled'] ? Donate::groups($sp) : [], 'group_id' => $g ? (int)$g['id'] : null,
             'stats' => Donate::stats($sp), 'top' => Donate::top($sp, 10), 'recent' => Donate::recent($sp, 10),
             'me' => $u ? ($u['display_name'] ?: $u['username']) : '',
+            'me_username' => Donate::userUsername($u),
         ];
     }
 

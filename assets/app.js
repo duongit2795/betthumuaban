@@ -3525,6 +3525,7 @@
         <label class="field"><span class="lbl">Số tiền ủng hộ (tối thiểu ${money(d.min)})</span><input class="input" name="amount" inputmode="numeric" required placeholder="VD 50000" style="font-size:18px;font-weight:600"></label>
         <div class="chips" style="flex-wrap:wrap">${presets.filter((x) => x >= d.min).map((x) => `<button type="button" class="chip" data-amt="${x}">${money(x)}</button>`).join('')}</div>
         <label class="field"><span class="lbl">Tên hiển thị</span><input class="input" name="name" maxlength="40" value="${esc(d.me || '')}" placeholder="Tên của bạn"></label>
+        <label class="field"><span class="lbl">@username Telegram</span><input class="input" name="username" maxlength="40" value="${esc(d.me_username ? '@' + d.me_username : '')}" placeholder="@username" autocapitalize="off" autocomplete="off"><div class="hint">Bot ghi lại và tag bạn trong lời cảm ơn ở nhóm.</div></label>
         <label class="row small" style="gap:8px"><input type="checkbox" name="anon"> Ủng hộ ẩn danh</label>
         <label class="field"><span class="lbl">Lời nhắn (không bắt buộc)</span><input class="input" name="message" maxlength="200" placeholder="VD: Chúc nhóm ngày càng phát triển"></label>
         ${d.groups.length ? `<label class="field"><span class="lbl">Gửi lời cảm ơn vào nhóm</span><select class="input" name="group_id">${d.groups.length > 1 && !d.group_id ? '<option value="">— Không chọn —</option>' : ''}${d.groups.map((g) => `<option value="${g.id}" ${g.id === d.group_id ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}</select></label>` : ''}
@@ -3532,9 +3533,9 @@
       </form>
       <div data-dnpay></div>`}
       <div class="section-title"><h2>🏆 Top ủng hộ</h2></div>
-      <div class="list">${d.top.length ? d.top.map((t, i) => `<div class="list-item"><span style="width:28px;text-align:center;font-size:18px">${medal[i] || i + 1}</span><div class="grow" style="min-width:0"><b class="ellipsis">${esc(t.name)}</b><div class="xs muted">${num(t.count)} lượt</div></div><b class="nowrap">${money(t.total)}</b></div>`).join('') : empty('heart', 'Chưa có ai ủng hộ. Hãy là người đầu tiên!')}</div>
+      <div class="list">${d.top.length ? d.top.map((t, i) => `<div class="list-item"><span style="width:28px;text-align:center;font-size:18px">${medal[i] || i + 1}</span><div class="grow" style="min-width:0"><b class="ellipsis">${esc(t.name)}</b>${t.username && t.name !== '@' + t.username ? ` <span class="xs muted">@${esc(t.username)}</span>` : ''}<div class="xs muted">${num(t.count)} lượt</div></div><b class="nowrap">${money(t.total)}</b></div>`).join('') : empty('heart', 'Chưa có ai ủng hộ. Hãy là người đầu tiên!')}</div>
       ${d.recent.length ? `<div class="section-title"><h2>🕒 Ủng hộ gần đây</h2></div>
-      <div class="list">${d.recent.map((r) => `<div class="list-item"><span class="log-ico" style="color:#e11d48">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.group ? ` · <span class="muted">${esc(r.group)}</span>` : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}</div></div><b class="nowrap">${money(r.amount)}</b></div>`).join('')}</div>` : ''}`,
+      <div class="list">${d.recent.map((r) => `<div class="list-item"><span class="log-ico" style="color:#e11d48">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ` · <span class="muted">${esc(r.group)}</span>` : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}</div></div><b class="nowrap">${money(r.amount)}</b></div>`).join('')}</div>` : ''}`,
       mount: (root) => {
         const f = $('#fdn', root);
         root.addEventListener('click', (e) => {
@@ -3704,12 +3705,12 @@
           <div class="card card-pad stack">
             <h3>Lời cảm ơn gửi vào nhóm</h3>
             <textarea class="input" name="message" rows="6">${esc(dn.config.message)}</textarea>
-            <div class="xs muted">Biến: <code>{name}</code> <code>{amount}</code> <code>{message}</code> <code>{top}</code> <code>{total}</code> <code>{time}</code>. Dưới tin có nút <b>${esc(dn.config.button)}</b> mở trang ủng hộ.</div>
+            <div class="xs muted">Biến: <code>{name}</code> <code>{username}</code> <code>{amount}</code> <code>{message}</code> <code>{top}</code> <code>{total}</code> <code>{time}</code>. Dưới tin có nút <b>${esc(dn.config.button)}</b> mở trang ủng hộ.</div>
             <button type="button" class="btn sm ghost" data-dnreset>${icon('refresh', 'sm')}Dùng nội dung mặc định</button>
           </div>
           <button class="btn primary block">Lưu cài đặt ủng hộ</button>
         </form>
-        ${dn.recent.length ? `<div class="section-title"><h2>Ủng hộ gần đây</h2></div><div class="list">${dn.recent.map((r) => `<div class="list-item"><span class="log-ico red">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.group ? ' · ' + esc(r.group) : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}</div></div><b class="nowrap">${money(r.amount)}</b></div>`).join('')}</div>` : ''}
+        ${dn.recent.length ? `<div class="section-title"><h2>Ủng hộ gần đây</h2></div><div class="list">${dn.recent.map((r) => `<div class="list-item"><span class="log-ico red">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ' · ' + esc(r.group) : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}</div></div><b class="nowrap">${money(r.amount)}</b></div>`).join('')}</div>` : ''}
       </div>
 
       <div class="hidden" data-pane="bank">

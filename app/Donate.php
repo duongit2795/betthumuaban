@@ -68,7 +68,39 @@ class Donate
 
     private static function displayName(array $d): string
     {
-        return $d['anon'] ? 'Ẩn danh' : ($d['name'] !== '' && $d['name'] !== null ? $d['name'] : 'Ẩn danh');
+        if ($d['anon']) return 'Ẩn danh';
+        if ($d['name'] !== '' && $d['name'] !== null) return $d['name'];
+        return !empty($d['username']) ? '@' . $d['username'] : 'Ẩn danh';
+    }
+
+    /** @username đã ghi (ẩn khi ủng hộ ẩn danh) */
+    private static function uname(array $d): ?string
+    {
+        return !$d['anon'] && !empty($d['username']) ? (string)$d['username'] : null;
+    }
+
+    /** Tên + @username cho tin Telegram, VD <b>Anh Tuấn</b> (@tuan99) */
+    private static function tgWho(string $name, ?string $username): string
+    {
+        $u = $username ? ' (@' . tg_esc($username) . ')' : '';
+        return '<b>' . tg_esc($name) . '</b>' . ($username && $name === '@' . $username ? '' : $u);
+    }
+
+    /** Chuẩn hoá @username Telegram (bỏ @, kiểm tra hợp lệ) */
+    public static function cleanUsername(string $s): string
+    {
+        $s = ltrim(trim($s), '@');
+        if (preg_match('~(?:t\.me|telegram\.me)/([A-Za-z0-9_]+)~i', $s, $m)) $s = $m[1]; // dán link t.me/...
+        if ($s === '') return '';
+        if (!preg_match('/^[A-Za-z][A-Za-z0-9_]{3,31}$/', $s)) throw new HttpError('@username Telegram không hợp lệ (5–32 ký tự: chữ, số, dấu _)');
+        return $s;
+    }
+
+    /** @username Telegram của tài khoản web đã liên kết (nếu có) */
+    public static function userUsername(?array $u): string
+    {
+        if (!$u || empty($u['tg_user_id'])) return '';
+        return (string)(DB::val("SELECT username FROM tg_members WHERE tg_user_id = ? AND username IS NOT NULL AND username <> '' ORDER BY last_active DESC LIMIT 1", [$u['tg_user_id']]) ?: '');
     }
 
     /** Top người ủng hộ (cộng dồn theo tài khoản web, hoặc theo tên) */
@@ -78,9 +110,11 @@ class Donate
         $agg = [];
         foreach ($rows as $r) {
             $name = self::displayName($r);
-            $key = $r['anon'] ? 'anon' : ($r['user_id'] ? 'u' . $r['user_id'] : 'n' . mb_strtolower($name));
-            $agg[$key] ??= ['name' => $name, 'total' => 0, 'count' => 0];
+            $un = self::uname($r);
+            $key = $r['anon'] ? 'anon' : ($r['user_id'] ? 'u' . $r['user_id'] : ($un ? '@' . strtolower($un) : 'n' . mb_strtolower($name)));
+            $agg[$key] ??= ['name' => $name, 'username' => null, 'total' => 0, 'count' => 0];
             $agg[$key]['name'] = $name; // tên gần nhất
+            if ($un) $agg[$key]['username'] = $un;
             $agg[$key]['total'] += (int)$r['paid_amount'];
             $agg[$key]['count']++;
         }
@@ -90,7 +124,7 @@ class Donate
 
     public static function recent(int $sp, int $limit = 10): array
     {
-        return array_map(fn($r) => ['name' => self::displayName($r), 'amount' => (int)$r['paid_amount'], 'message' => (string)$r['message'], 'paid_at' => (int)$r['paid_at'],
+        return array_map(fn($r) => ['name' => self::displayName($r), 'username' => self::uname($r), 'amount' => (int)$r['paid_amount'], 'message' => (string)$r['message'], 'paid_at' => (int)$r['paid_at'],
             'group' => $r['group_title'] ?? null],
             DB::all("SELECT d.*, g.title AS group_title FROM donations d LEFT JOIN tg_groups g ON g.id = d.group_id WHERE d.space_id = ? AND d.status = 'paid' ORDER BY d.paid_at DESC, d.id DESC LIMIT " . (int)$limit, [$sp]));
     }
@@ -106,7 +140,7 @@ class Donate
     {
         $medal = ['🥇', '🥈', '🥉'];
         $lines = [];
-        foreach (self::top($sp, $limit) as $i => $t) $lines[] = ($medal[$i] ?? ($i + 1) . '.') . ' ' . tg_esc($t['name']) . ' — <b>' . Wallet::money($t['total']) . '</b>';
+        foreach (self::top($sp, $limit) as $i => $t) $lines[] = ($medal[$i] ?? ($i + 1) . '.') . ' ' . str_replace(['<b>', '</b>'], '', self::tgWho($t['name'], $t['username'])) . ' — <b>' . Wallet::money($t['total']) . '</b>';
         return $lines ? implode("\n", $lines) : 'Chưa có ai ủng hộ';
     }
 
@@ -132,10 +166,11 @@ class Donate
         if ($amount < $c['min']) throw new HttpError('Số tiền ủng hộ tối thiểu ' . Wallet::money($c['min']));
         if ($amount > 500000000) throw new HttpError('Số tiền quá lớn');
         $name = trim(mb_substr(strip_tags((string)($in['name'] ?? '')), 0, 40));
+        $username = self::cleanUsername((string)($in['username'] ?? '')) ?: self::userUsername($u);
         if ($name === '' && $u) $name = (string)($u['display_name'] ?: $u['username']);
         $id = DB::insert('donations', [
             'token' => bin2hex(random_bytes(12)), 'space_id' => $sp, 'group_id' => $group ? (int)$group['id'] : null,
-            'user_id' => $u ? (int)$u['id'] : null, 'name' => $name, 'anon' => !empty($in['anon']) ? 1 : 0,
+            'user_id' => $u ? (int)$u['id'] : null, 'name' => $name, 'username' => $username !== '' ? $username : null, 'anon' => !empty($in['anon']) ? 1 : 0,
             'message' => trim(mb_substr(strip_tags((string)($in['message'] ?? '')), 0, 200)), 'amount' => $amount,
             'status' => 'pending', 'created_at' => now(), 'expires_at' => now() + self::TTL,
         ]);
@@ -155,7 +190,7 @@ class Donate
         $q = http_build_query(array_filter(['amount' => (int)$d['amount'], 'addInfo' => self::code($d), 'accountName' => $w['account_name'] ?: null]));
         return [
             'token' => $d['token'], 'status' => $d['status'], 'amount' => (int)$d['amount'], 'paid_amount' => (int)$d['paid_amount'],
-            'name' => self::displayName($d), 'content' => self::code($d), 'auto' => $w['enabled'] && $w['has_api'],
+            'name' => self::displayName($d), 'username' => self::uname($d), 'content' => self::code($d), 'auto' => $w['enabled'] && $w['has_api'],
             'pay' => ['bank' => Wallet::BANKS[$w['bank']] ?? $w['bank'], 'account_no' => $w['account_no'], 'account_name' => $w['account_name'],
                 'qr' => $w['account_no'] ? 'https://img.vietqr.io/image/' . rawurlencode($w['bank']) . '-' . rawurlencode($w['account_no']) . '-compact2.png?' . $q : null],
         ];
@@ -195,7 +230,7 @@ class Donate
             // Không có mã / mã đã dùng → ghi lượt ủng hộ mới (giữ tên + nhóm của mã cũ nếu có)
             $nid = DB::insert('donations', [
                 'token' => bin2hex(random_bytes(12)), 'space_id' => $sp, 'group_id' => $d['group_id'] ?? null, 'user_id' => $d['user_id'] ?? null,
-                'name' => $d['name'] ?? '', 'anon' => $d ? (int)$d['anon'] : 1, 'message' => '', 'amount' => $amount, 'paid_amount' => $amount,
+                'name' => $d['name'] ?? '', 'username' => $d['username'] ?? null, 'anon' => $d ? (int)$d['anon'] : 1, 'message' => '', 'amount' => $amount, 'paid_amount' => $amount,
                 'status' => 'paid', 'created_at' => now(), 'expires_at' => now(), 'paid_at' => now(), 'bank_txid' => $txid,
             ]);
             $d = DB::get('SELECT * FROM donations WHERE id = ?', [$nid]);
@@ -211,7 +246,7 @@ class Donate
         $c = self::config($sp);
         $targets = $d['group_id'] ? [(int)$d['group_id']] : $c['groups'];
         $text = strtr($c['message'], [
-            '{name}' => '<b>' . tg_esc(self::displayName($d)) . '</b>', '{amount}' => Wallet::money((int)$d['paid_amount']),
+            '{name}' => self::tgWho(self::displayName($d), self::uname($d)), '{username}' => self::uname($d) ? '@' . tg_esc(self::uname($d)) : '', '{amount}' => Wallet::money((int)$d['paid_amount']),
             '{message}' => $d['message'] !== '' && $d['message'] !== null ? '💬 <i>' . tg_esc($d['message']) . "</i>\n" : '',
             '{top}' => self::topText($sp, $c['top']), '{total}' => Wallet::money(self::stats($sp)['total']), '{time}' => date('H:i d/m/Y'),
         ]);
@@ -239,7 +274,7 @@ class Donate
             . "\n\n🏆 <b>Top ủng hộ</b>\n" . self::topText($sp, 10);
         $recent = self::recent($sp, 5);
         if ($recent) {
-            $t .= "\n\n🕒 <b>Gần đây</b>\n" . implode("\n", array_map(fn($r) => '• ' . tg_esc($r['name']) . ' — ' . Wallet::money($r['amount']), $recent));
+            $t .= "\n\n🕒 <b>Gần đây</b>\n" . implode("\n", array_map(fn($r) => '• ' . str_replace(['<b>', '</b>'], '', self::tgWho($r['name'], $r['username'])) . ' — ' . Wallet::money($r['amount']), $recent));
         }
         $t .= "\n\n👉 Ủng hộ tại: " . tg_esc(self::link($group, $sp));
         return $t;
