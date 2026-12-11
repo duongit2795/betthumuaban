@@ -27,6 +27,7 @@ class Donate
             'title' => (string)$g('donate_title', ''),
             'groups' => array_values(array_filter(array_map('intval', json_decode((string)$g('donate_groups', '[]'), true) ?: []))),
             'top' => max(3, min(20, (int)$g('donate_top', '5'))),
+            'image' => $g('donate_image', '1') === '1', // gửi kèm ảnh bảng top
             'auto' => $w['enabled'] && $w['has_api'],
         ];
     }
@@ -34,6 +35,7 @@ class Donate
     public static function saveConfig(array $in, int $sp = 0): array
     {
         if (array_key_exists('enabled', $in)) Space::set('donate_enabled', $sp, !empty($in['enabled']) ? '1' : '0');
+        if (array_key_exists('image', $in)) Space::set('donate_image', $sp, !empty($in['image']) ? '1' : '0');
         if (isset($in['min'])) Space::set('donate_min', $sp, (string)max(1000, min(100000000, (int)$in['min'])));
         if (isset($in['top'])) Space::set('donate_top', $sp, (string)max(3, min(20, (int)$in['top'])));
         if (isset($in['button'])) { $b = trim(mb_substr((string)$in['button'], 0, 40)); Space::set('donate_button', $sp, $b === self::DEFAULT_BUTTON ? '' : $b); }
@@ -133,6 +135,100 @@ class Donate
     {
         return ['total' => (int)DB::val("SELECT COALESCE(SUM(paid_amount),0) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp]),
             'count' => (int)DB::val("SELECT COUNT(*) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp])];
+    }
+
+    // ================= Ảnh bảng top (gửi kèm lời cảm ơn và /ungho) =================
+    public static function canImage(): bool
+    {
+        return function_exists('imagettftext') && function_exists('imagepng') && is_file(Watermark::FONT);
+    }
+
+    /** Bỏ ký tự font không vẽ được (emoji…) */
+    private static function imgText(string $s, int $max): string
+    {
+        $s = trim(preg_replace('/[\x{10000}-\x{10FFFF}\x{2600}-\x{27BF}\x{FE0F}\x{200D}]/u', '', $s));
+        return mb_strlen($s) > $max ? rtrim(mb_substr($s, 0, $max - 1)) . '…' : $s;
+    }
+
+    /** Vẽ ảnh PNG bảng top ủng hộ → đường dẫn tệp tạm (null nếu máy chủ thiếu GD / chưa có ai ủng hộ) */
+    public static function topImage(int $sp, ?array $group = null, int $limit = 10): ?string
+    {
+        if (!self::canImage()) return null;
+        $top = self::top($sp, $limit);
+        if (!$top) return null;
+        $F = Watermark::FONT;
+        $W = 900; $rowH = 92; $head = 230; $foot = 70;
+        $H = $head + count($top) * $rowH + $foot;
+        $im = imagecreatetruecolor($W, $H);
+        imagealphablending($im, true);
+        $c = fn($r, $g, $b) => imagecolorallocate($im, $r, $g, $b);
+        $bg = $c(243, 244, 248); $white = $c(255, 255, 255); $ink = $c(17, 24, 39); $muted = $c(107, 114, 128); $line = $c(229, 231, 235);
+        imagefilledrectangle($im, 0, 0, $W, $H, $bg);
+        // Đầu ảnh: dải màu hồng → đỏ
+        for ($y = 0; $y < $head - 20; $y++) {
+            $t = $y / ($head - 20);
+            $col = $c((int)(190 + (244 - 190) * $t), (int)(24 + (63 - 24) * $t), (int)(93 + (94 - 93) * $t));
+            imageline($im, 0, $y, $W, $y, $col);
+        }
+        $txt = function ($size, $x, $y, $color, $s) use ($im, $F) { imagettftext($im, $size, 0, $x, $y, $color, $F, $s); };
+        $width = function ($size, $s) use ($F) { $b = imagettfbbox($size, 0, $F, $s); return abs($b[2] - $b[0]); };
+        $st = self::stats($sp);
+        $txt(40, 48, 82, $white, 'TOP ỦNG HỘ');
+        $sub = self::imgText($group['title'] ?? Space::title($sp), 40);
+        if ($sub !== '') $txt(20, 50, 124, $c(255, 228, 236), $sub);
+        $txt(22, 50, 172, $white, 'Tổng: ' . Wallet::money($st['total']) . '  ·  ' . $st['count'] . ' lượt');
+        // Thẻ danh sách
+        $cardTop = $head - 34;
+        imagefilledrectangle($im, 28, $cardTop, $W - 28, $head + count($top) * $rowH + 10, $white);
+        $medal = [[245, 180, 0], [156, 163, 175], [205, 127, 50]];
+        foreach ($top as $i => $t) {
+            $y0 = $head + $i * $rowH - 20;
+            $cy = $y0 + (int)($rowH / 2);
+            if ($i > 0) imageline($im, 48, $y0, $W - 48, $y0, $line);
+            if ($i < 3) {
+                imagefilledellipse($im, 90, $cy, 52, 52, $c(...$medal[$i]));
+                $n = (string)($i + 1);
+                $txt(22, 90 - (int)($width(22, $n) / 2), $cy + 11, $white, $n);
+            } else {
+                $n = (string)($i + 1);
+                $txt(24, 90 - (int)($width(24, $n) / 2), $cy + 12, $muted, $n);
+            }
+            $amount = Wallet::money($t['total']);
+            $aw = $width(26, $amount);
+            $txt(26, $W - 60 - $aw, $cy + 12, $ink, $amount);
+            $name = self::imgText($t['name'], 40);
+            $room = $W - 60 - $aw - 30 - 140; // chừa chỗ cho số tiền
+            while (mb_strlen($name) > 2 && $width(24, $name) > $room) $name = rtrim(mb_substr($name, 0, mb_strlen($name) - 2)) . '…';
+            $un = $t['username'] && $t['name'] !== '@' . $t['username'] ? '@' . $t['username'] : '';
+            $txt(24, 140, $cy - ($un ? 4 : -2), $ink, $name);
+            $meta = trim(($un ? $un . '  ·  ' : '') . $t['count'] . ' lượt');
+            $txt(16, 142, $cy + ($un ? 26 : 30), $muted, $meta);
+        }
+        $txt(18, 50, $H - 28, $muted, 'Cảm ơn mọi người đã ủng hộ!  ·  ' . date('H:i d/m/Y'));
+        $dir = DATA_DIR . '/tmp';
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        $path = $dir . '/donate_top_' . $sp . '_' . bin2hex(random_bytes(4)) . '.png';
+        imagepng($im, $path, 6);
+        imagedestroy($im);
+        return $path;
+    }
+
+    /** Gửi ảnh top kèm chú thích + nút; lỗi / không vẽ được thì gửi chữ. Chú thích > 1024 ký tự → ảnh rồi tin chữ. */
+    public static function sendWithImage(Telegram $api, $chat, int $sp, ?array $group, string $caption, string $fallback, array $extra): void
+    {
+        $img = self::config($sp)['image'] ? self::topImage($sp, $group) : null;
+        if ($img) {
+            try {
+                $short = mb_strlen(strip_tags($caption)) <= 1000;
+                $api->callMultipart('sendPhoto', ['chat_id' => $chat] + ($short ? ['caption' => $caption, 'parse_mode' => 'HTML'] + $extra : []), ['photo' => $img]);
+                if (!$short) $api->trySend($chat, $caption, $extra);
+                @unlink($img);
+                return;
+            } catch (Throwable $e) {
+                @unlink($img);
+            }
+        }
+        $api->trySend($chat, $fallback, $extra);
     }
 
     /** Dòng top cho tin nhắn Telegram */
@@ -337,16 +433,18 @@ class Donate
         $sp = (int)$d['space_id'];
         $c = self::config($sp);
         $targets = $d['group_id'] ? [(int)$d['group_id']] : $c['groups'];
-        $text = strtr($c['message'], [
+        $vars = [
             '{name}' => self::tgWho(self::displayName($d), self::uname($d)), '{username}' => self::uname($d) ? '@' . tg_esc(self::uname($d)) : '', '{amount}' => Wallet::money((int)$d['paid_amount']),
             '{message}' => $d['message'] !== '' && $d['message'] !== null ? '💬 <i>' . tg_esc($d['message']) . "</i>\n" : '',
-            '{top}' => self::topText($sp, $c['top']), '{total}' => Wallet::money(self::stats($sp)['total']), '{time}' => date('H:i d/m/Y'),
-        ]);
+            '{total}' => Wallet::money(self::stats($sp)['total']), '{time}' => date('H:i d/m/Y'),
+        ];
+        $text = strtr($c['message'], $vars + ['{top}' => self::topText($sp, $c['top'])]);
+        $caption = strtr($c['message'], $vars + ['{top}' => self::topText($sp, 3)]); // kèm ảnh: ảnh đã có đủ top, chú thích chỉ top 3
         foreach ($targets as $gid) {
             $g = Repo::group($gid);
             if (!$g || !$g['active']) continue;
             $api = Repo::apiForGroup($g);
-            if ($api) $api->trySend($g['chat_id'], $text, self::button($g, $sp));
+            if ($api) self::sendWithImage($api, $g['chat_id'], $sp, $g, $caption, $text, self::button($g, $sp));
         }
         // Nhắn riêng cảm ơn người ủng hộ (nếu tài khoản web đã liên kết Telegram)
         $tg = $d['tg_user_id'] ?? null ?: ($d['user_id'] ? DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']]) : null);
@@ -356,7 +454,17 @@ class Donate
     }
 
     /** Tin nhắn lệnh /ungho trong nhóm */
-    public static function botText(array $group): string
+    /** Lệnh /ungho trong nhóm: ảnh bảng top + chú thích + nút chuyển sang bot */
+    public static function sendInfo(Telegram $api, array $group, array $msg): void
+    {
+        $sp = Space::ofGroup($group);
+        $extra = self::button($group, $sp) + ['reply_parameters' => ['message_id' => $msg['message_id'], 'allow_sending_without_reply' => true]];
+        if (!empty($msg['is_topic_message']) && !empty($msg['message_thread_id'])) $extra['message_thread_id'] = $msg['message_thread_id'];
+        if (!self::config($sp)['enabled']) { $api->trySend($group['chat_id'], self::botText($group), $extra); return; }
+        self::sendWithImage($api, $group['chat_id'], $sp, $group, self::botText($group, true), self::botText($group), $extra);
+    }
+
+    public static function botText(array $group, bool $withImage = false): string
     {
         $sp = Space::ofGroup($group);
         $c = self::config($sp);
@@ -364,7 +472,7 @@ class Donate
         $s = self::stats($sp);
         $t = "💝 <b>ỦNG HỘ</b>" . ($c['title'] !== '' ? "\n" . tg_esc($c['title']) : '')
             . "\n\n💰 Tổng đã nhận: <b>" . Wallet::money($s['total']) . "</b> · {$s['count']} lượt"
-            . "\n\n🏆 <b>Top ủng hộ</b>\n" . self::topText($sp, 10);
+            . ($withImage ? '' : "\n\n🏆 <b>Top ủng hộ</b>\n" . self::topText($sp, 10));
         $recent = self::recent($sp, 5);
         if ($recent) {
             $t .= "\n\n🕒 <b>Gần đây</b>\n" . implode("\n", array_map(fn($r) => '• ' . str_replace(['<b>', '</b>'], '', self::tgWho($r['name'], $r['username'])) . ' — ' . Wallet::money($r['amount']), $recent));

@@ -605,7 +605,7 @@ class BotHandler
                     $this->reply($msg, $this->profileText($group, $s, $target));
                     return;
                 case 'donate':
-                    $this->reply($msg, Donate::botText($group), Donate::button($group, Space::ofGroup($group)));
+                    Donate::sendInfo($this->api, $group, $msg);
                     return;
                 case 'amnesty':
                     $this->reply($msg, $this->amnestyText($group, $msg), $this->webButton('🕊 Mở trang Ân xá', '/amnesty'));
