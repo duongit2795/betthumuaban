@@ -124,7 +124,7 @@
     bot_add: ['Thêm bot', 'bot', 'blue'], bot_delete: ['Xoá bot', 'bot', 'red'], bot_on: ['Bật bot', 'power', 'green'], bot_off: ['Tắt bot', 'power', ''],
     rule: ['Lệnh tự tạo', 'terminal', 'blue'], ad_post: ['Quảng cáo', 'megaphone', 'blue'], username: ['Nhắc đặt username', 'user', 'amber'], login: ['Đăng nhập', 'key', 'green'], update: ['Cập nhật hệ thống', 'download', 'blue'], system: ['Hệ thống', 'settings', ''], pin: ['Ghim tin', 'pin', 'blue'], unpin: ['Bỏ ghim', 'pin', ''],
     gate: ['Chưa đủ điều kiện chat', 'lock', 'amber'], captcha: ['Captcha', 'shield', 'blue'], name_ban: ['Tên chứa từ cấm', 'shield', 'red'], call_admin: ['Gọi admin', 'alert', 'amber'], raid: ['Khoá chống raid', 'shield', 'red'], raid_end: ['Mở khoá chống raid', 'shield', 'green'], captcha_ok: ['Qua captcha', 'shield', 'green'], captcha_fail: ['Không qua captcha', 'shield', 'red'], exchange: ['Đổi điểm', 'refresh', 'green'], gift: ['Mã quà tặng', 'star', 'green'], vip: ['VIP', 'trophy', 'amber'], checkin: ['Điểm danh', 'calendar', 'green'], tag: ['Đổi tag', 'tagi', 'blue'], learn: ['Nhắc học tập', 'book', 'amber'], learn_done: ['Hoàn thành bài học', 'book', 'green'], mod_cancel: ['Huỷ xử phạt (xác nhận 2 lớp)', 'x', ''],
-    amnesty_link: ['Tạo link ân xá', 'link', 'blue'], donate_add: ['Thêm ủng hộ', 'heart', 'green'], donate_delete: ['Xoá ủng hộ', 'trash', 'red'], payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
+    amnesty_link: ['Tạo link ân xá', 'link', 'blue'], invite_send: ['Gửi link nhóm', 'send', 'blue'], donate_add: ['Thêm ủng hộ', 'heart', 'green'], donate_delete: ['Xoá ủng hộ', 'trash', 'red'], payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
   };
 
   // ================= State & API =================
@@ -1023,6 +1023,7 @@
           pts ? act('points', 'star', 'Điểm') : '',
           pts ? act('setpoints', 'edit', 'Đặt điểm') : '',
           mod ? act('note', 'note', 'Ghi chú') : '',
+          mod && !m.is_bot ? act('invite', 'send', 'Gửi link nhóm', 'blue') : '',
           mod && !m.is_bot && m.status !== 'banned' && m.status !== 'left' ? act('tag', 'tagi', 'Đổi tag', 'blue') : '',
         ].filter(Boolean);
         return list.length ? `<div class="actions" style="margin-bottom:14px">${list.join('')}</div>`
@@ -1069,8 +1070,40 @@
         const refresh = () => { close(); onChange?.(); openMember(id, onChange); };
         if (a === 'note') return noteForm(m, refresh);
         if (a === 'tag') return tagForm(m, refresh);
+        if (a === 'invite') return inviteForm(m, d);
         actionForm(a, m, d, refresh);
       });
+    });
+  }
+
+  // Bot tạo link vào nhóm (dùng 1 lần) và nhắn riêng cho thành viên, báo kết quả
+  function inviteForm(m, d) {
+    sheet(`<div class="sheet-head"><h2>📨 Gửi link nhóm</h2><button class="btn icon ghost" data-close>${icon('x')}</button></div>
+      <form class="stack" id="finv">
+        <div class="small muted">Bot tạo <b>link vào nhóm ${esc(d.group.title)}</b> (dùng 1 lần, hạn 24 giờ) rồi <b>nhắn riêng</b> cho <b>${esc(m.name)}</b>${m.username ? ' (@' + esc(m.username) + ')' : ''}. Thành viên phải từng bấm <b>Start</b> với bot thì bot mới nhắn được.</div>
+        ${m.status === 'banned' ? `<div class="alert warn">${icon('ban')}<div class="small">Thành viên đang bị <b>cấm</b> — cần Gỡ cấm trước thì link mới dùng được.</div></div>` : ''}
+        <label class="field"><span class="lbl">Lời nhắn kèm <span class="xs muted">(không bắt buộc)</span></span><textarea class="input" name="note" rows="2" maxlength="500" placeholder="VD: Bạn vào lại nhóm nhé"></textarea></label>
+        <div id="invres"></div>
+        <button class="btn primary block">${icon('send', 'sm')}Gửi link qua bot</button>
+      </form>`, (el) => {
+      const f = $('#finv', el), res = $('#invres', el);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const btn = f.querySelector('button.primary');
+        withBtn(btn, async () => {
+          try {
+            const r = await api('member/invite', { id: m.id, note: f.note.value });
+            res.innerHTML = `<div class="alert ${r.sent ? 'ok' : 'err'}" style="margin-bottom:8px">${icon(r.sent ? 'check' : 'alert')}<div class="small">${r.sent ? `<b>Đã gửi thành công!</b> Bot${r.bot ? ' @' + esc(r.bot) : ''} đã nhắn link vào nhóm cho ${esc(m.name)}.` : `<b>Gửi thất bại.</b> ${esc(r.error)}`}</div></div>
+              <div class="code-box" style="font-size:12px;letter-spacing:0;margin-bottom:6px"><span class="ellipsis">${esc(r.link)}</span></div>
+              <button type="button" class="btn soft block" data-invcopy>${icon('copy', 'sm')}Copy link${r.one_time ? ' (dùng 1 lần, hạn 24 giờ)' : ''}</button>`;
+            $('[data-invcopy]', res).onclick = () => copyTxt(r.link);
+            toast(r.sent ? 'Đã gửi link cho thành viên' : 'Gửi thất bại', r.sent ? undefined : 'err');
+          } catch (err) {
+            res.innerHTML = `<div class="alert err" style="margin-bottom:8px">${icon('alert')}<div class="small"><b>Lỗi:</b> ${esc(err.message)}</div></div>`;
+            toast(err.message, 'err');
+          }
+        });
+      };
     });
   }
 

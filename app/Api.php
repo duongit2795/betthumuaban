@@ -128,6 +128,7 @@ class Api
             'amnesty/do' => 'amnestyDo',
             'amnesty/lookup' => 'amnestyLookup',
             'amnesty/link' => 'amnestyLinkCreate',
+            'member/invite' => 'memberInvite',
             'donate' => 'donateView',
             'donate/create' => 'donateCreate',
             'donate/check' => 'donateCheck',
@@ -2184,6 +2185,49 @@ class Api
 
     // ================= Link Ân Xá =================
     /** Admin tạo link ân xá cho 1 thành viên (màn xem thông tin thành viên) */
+    /** Tạo link vào nhóm (dùng 1 lần) và để bot nhắn riêng cho thành viên; báo kết quả gửi */
+    private function memberInvite(): array
+    {
+        $m = DB::get('SELECT * FROM tg_members WHERE id = ?', [$this->int('id')]) ?: fail('Không tìm thấy thành viên', 404);
+        $u = $this->gate('moderate', ['id' => (int)$m['group_id']]);
+        $g = Repo::group((int)$m['group_id']);
+        if ($m['is_bot']) fail('Không gửi được tin riêng cho bot');
+        if ($m['status'] === 'banned') fail('Thành viên đang bị CẤM trong nhóm — link vào nhóm sẽ không dùng được. Hãy Gỡ cấm trước.');
+        $api = Repo::apiForGroup($g) ?: fail('Nhóm chưa có bot hoạt động');
+        $bot = DB::get('SELECT username FROM tg_bots WHERE id = ?', [(int)$g['bot_id']])
+            ?: DB::get('SELECT username FROM tg_bots WHERE enabled = 1' . Escrow::notBotSql() . ' ORDER BY id LIMIT 1');
+        $botName = (string)($bot['username'] ?? '');
+        $who = Repo::name($m);
+        // 1) Tạo link mời riêng: dùng 1 lần, hạn 24 giờ
+        $link = null; $oneTime = true;
+        try {
+            $r = $api->call('createChatInviteLink', ['chat_id' => $g['chat_id'], 'name' => 'Mời ' . mb_substr($who, 0, 24), 'member_limit' => 1, 'expire_date' => now() + 86400]);
+            $link = $r['invite_link'] ?? null;
+        } catch (TelegramException $e) {
+            $err = $e->getMessage();
+        }
+        if (!$link && !empty($g['username'])) { $link = 'https://t.me/' . $g['username']; $oneTime = false; }
+        if (!$link) fail('Bot không tạo được link mời: ' . (stripos($err ?? '', 'not enough rights') !== false || stripos($err ?? '', 'admin') !== false ? 'bot cần là quản trị viên có quyền "Mời thành viên qua link".' : ($err ?? 'lỗi không rõ')));
+        // 2) Bot nhắn riêng cho thành viên
+        $note = trim(mb_substr((string)$this->in('note', ''), 0, 500));
+        $text = "👋 Chào <b>" . tg_esc($who) . "</b>,\nadmin gửi bạn link vào nhóm <b>" . tg_esc($g['title']) . "</b>:\n\n$link"
+            . ($oneTime ? "\n\n⏳ Link dùng 1 lần, hết hạn sau 24 giờ." : '') . ($note !== '' ? "\n\n💬 " . tg_esc($note) : '');
+        $sent = false; $error = null;
+        try {
+            $api->send($m['tg_user_id'], $text, ['reply_markup' => ['inline_keyboard' => [[['text' => '👉 Vào nhóm', 'url' => $link]]]]]);
+            $sent = true;
+        } catch (TelegramException $e) {
+            $msg = $e->getMessage();
+            $b = $botName ? '@' . $botName : 'bot';
+            if (stripos($msg, "can't initiate") !== false || stripos($msg, 'chat not found') !== false) $error = "Thành viên chưa nhắn / chưa bấm Start với $b nên bot không gửi tin riêng được. Nhờ họ mở $b bấm Start rồi gửi lại, hoặc copy link bên dưới gửi tay.";
+            elseif (stripos($msg, 'blocked') !== false) $error = "Thành viên đã chặn $b. Hãy copy link bên dưới gửi tay.";
+            elseif (stripos($msg, 'deactivated') !== false) $error = 'Tài khoản Telegram của thành viên đã bị xoá.';
+            else $error = 'Telegram: ' . $msg;
+        }
+        Repo::log((int)$g['id'], $u['username'], 'invite_send', $m, $sent ? 'Bot đã gửi link vào nhóm qua tin riêng' : 'Gửi link vào nhóm thất bại: ' . mb_substr($error, 0, 150));
+        return ['sent' => $sent, 'error' => $error, 'link' => $link, 'one_time' => $oneTime, 'bot' => $botName];
+    }
+
     private function amnestyLinkCreate(): array
     {
         $m = DB::get('SELECT * FROM tg_members WHERE id = ?', [$this->int('id')]) ?: fail('Không tìm thấy thành viên', 404);
