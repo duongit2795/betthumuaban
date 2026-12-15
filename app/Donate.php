@@ -28,6 +28,10 @@ class Donate
             'groups' => array_values(array_filter(array_map('intval', json_decode((string)$g('donate_groups', '[]'), true) ?: []))),
             'top' => max(3, min(20, (int)$g('donate_top', '5'))),
             'image' => $g('donate_image', '1') === '1', // gửi kèm ảnh bảng top
+            'img' => self::imgConfig([
+                'title' => $g('donate_img_title', ''), 'sub' => $g('donate_img_sub', ''), 'total' => $g('donate_img_total', ''), 'footer' => $g('donate_img_footer', ''),
+                'theme' => $g('donate_img_theme', ''), 'limit' => $g('donate_img_limit', ''), 'username' => $g('donate_img_username', '1'), 'count' => $g('donate_img_count', '1'),
+            ]),
             'auto' => $w['enabled'] && $w['has_api'],
         ];
     }
@@ -41,6 +45,14 @@ class Donate
         if (isset($in['button'])) { $b = trim(mb_substr((string)$in['button'], 0, 40)); Space::set('donate_button', $sp, $b === self::DEFAULT_BUTTON ? '' : $b); }
         if (isset($in['title'])) Space::set('donate_title', $sp, trim(mb_substr((string)$in['title'], 0, 500)));
         if (isset($in['message'])) { $m = trim((string)$in['message']); Space::set('donate_message', $sp, $m === self::DEFAULT_MESSAGE ? '' : mb_substr($m, 0, 2000)); }
+        if (isset($in['img']) && is_array($in['img'])) {
+            $c = self::imgConfig($in['img']);
+            foreach (['title', 'sub', 'total', 'footer'] as $k) Space::set('donate_img_' . $k, $sp, $c[$k] === self::IMG_DEFAULT[$k] ? '' : ($c[$k] === '' ? '-' : $c[$k]));
+            Space::set('donate_img_theme', $sp, $c['theme']);
+            Space::set('donate_img_limit', $sp, (string)$c['limit']);
+            Space::set('donate_img_username', $sp, $c['username'] ? '1' : '0');
+            Space::set('donate_img_count', $sp, $c['count'] ? '1' : '0');
+        }
         if (isset($in['groups'])) {
             $ids = array_values(array_unique(array_map('intval', array_filter((array)$in['groups'], 'is_numeric'))));
             Space::set('donate_groups', $sp, json_encode($ids));
@@ -150,61 +162,107 @@ class Donate
         return mb_strlen($s) > $max ? rtrim(mb_substr($s, 0, $max - 1)) . '…' : $s;
     }
 
-    /** Vẽ ảnh PNG bảng top ủng hộ → đường dẫn tệp tạm (null nếu máy chủ thiếu GD / chưa có ai ủng hộ) */
-    public static function topImage(int $sp, ?array $group = null, int $limit = 10): ?string
+    /** Chữ mặc định trên ảnh bảng top (biến: {group} {total} {count} {time} {date}) */
+    const IMG_DEFAULT = ['title' => 'TOP ỦNG HỘ', 'sub' => '{group}', 'total' => 'Tổng: {total}  ·  {count} lượt', 'footer' => 'Cảm ơn mọi người đã ủng hộ!  ·  {time}'];
+    /** Màu dải đầu ảnh: [tên, màu trên, màu dưới] */
+    const IMG_THEMES = [
+        'pink' => ['Hồng', [190, 24, 93], [244, 63, 94]], 'red' => ['Đỏ', [153, 27, 27], [239, 68, 68]], 'orange' => ['Cam', [194, 65, 12], [251, 146, 60]],
+        'gold' => ['Vàng', [161, 98, 7], [234, 179, 8]], 'green' => ['Xanh lá', [4, 120, 87], [52, 211, 153]], 'blue' => ['Xanh dương', [29, 78, 216], [56, 189, 248]],
+        'purple' => ['Tím', [109, 40, 217], [192, 132, 252]], 'dark' => ['Đen', [17, 24, 39], [71, 85, 105]],
+    ];
+
+    /** Chuẩn hoá cài đặt ảnh (trống = mặc định) */
+    public static function imgConfig(array $in): array
+    {
+        $out = [];
+        foreach (self::IMG_DEFAULT as $k => $def) {
+            $v = trim(str_replace(["\r", "\n"], ' ', mb_substr((string)($in[$k] ?? ''), 0, 80)));
+            $out[$k] = $v === '' ? $def : $v;
+        }
+        // Chữ phụ / chân ảnh được phép để trống hẳn bằng dấu "-"
+        foreach (['sub', 'total', 'footer'] as $k) if ($out[$k] === '-') $out[$k] = '';
+        $out['theme'] = isset(self::IMG_THEMES[$in['theme'] ?? '']) ? $in['theme'] : 'pink';
+        $l = (int)($in['limit'] ?? 0);
+        $out['limit'] = $l ? max(3, min(20, $l)) : 10;
+        $out['username'] = !in_array((string)($in['username'] ?? '1'), ['0', 'false', ''], true);
+        $out['count'] = !in_array((string)($in['count'] ?? '1'), ['0', 'false', ''], true);
+        return $out;
+    }
+
+    /** Danh sách màu cho giao diện */
+    public static function imgThemes(): array
+    {
+        return array_map(fn($k, $t) => ['id' => $k, 'name' => $t[0], 'from' => sprintf('#%02x%02x%02x', ...$t[1]), 'to' => sprintf('#%02x%02x%02x', ...$t[2])], array_keys(self::IMG_THEMES), self::IMG_THEMES);
+    }
+
+    /**
+     * Vẽ ảnh PNG bảng top ủng hộ → đường dẫn tệp tạm (null nếu máy chủ thiếu GD / chưa có ai ủng hộ).
+     * $opt: cài đặt ảnh (null = theo cài đặt đã lưu); $sample: chưa có ai ủng hộ thì vẽ dữ liệu mẫu (xem trước).
+     */
+    public static function topImage(int $sp, ?array $group = null, ?array $opt = null, bool $sample = false): ?string
     {
         if (!self::canImage()) return null;
-        $top = self::top($sp, $limit);
+        $o = $opt ? self::imgConfig($opt) : self::config($sp)['img'];
+        $top = self::top($sp, $o['limit']);
+        $st = self::stats($sp);
+        if (!$top && $sample) {
+            $names = [['Nguyễn Minh Anh', 'minhanh'], ['Trần Quốc Huy', 'quochuy'], ['Lê Thảo Vy', ''], ['Phạm Gia Bảo', 'giabao'], ['Ẩn danh', ''], ['Hoàng Long', 'hlong'], ['Đỗ Mai', 'domai'], ['Vũ Khánh', ''], ['Bùi Ngọc', 'bngoc'], ['Đặng Tú', 'dtu']];
+            for ($i = 0; $i < $o['limit']; $i++) {
+                $n = $names[$i % count($names)];
+                $top[] = ['name' => $n[0], 'username' => $n[1], 'total' => (int)(500000 / ($i + 1) / 1000) * 1000, 'count' => max(1, 5 - $i)];
+            }
+            $st = ['total' => array_sum(array_column($top, 'total')), 'count' => array_sum(array_column($top, 'count'))];
+        }
         if (!$top) return null;
         $F = Watermark::FONT;
-        $W = 900; $rowH = 92; $head = 230; $foot = 70;
+        $W = 900; $rowH = 92; $foot = $o['footer'] !== '' ? 70 : 34;
+        $vars = ['{group}' => $group['title'] ?? Space::title($sp), '{total}' => Wallet::money($st['total']), '{count}' => (string)$st['count'], '{time}' => date('H:i d/m/Y'), '{date}' => date('d/m/Y')];
+        $fill = fn($s, $max) => self::imgText(strtr($s, $vars), $max);
+        $title = $fill($o['title'], 30); $sub = $fill($o['sub'], 44); $total = $fill($o['total'], 44); $footer = $fill($o['footer'], 64);
+        // Chiều cao phần đầu theo số dòng chữ
+        $head = 110 + ($sub !== '' ? 44 : 0) + ($total !== '' ? 48 : 0) + 28;
         $H = $head + count($top) * $rowH + $foot;
         $im = imagecreatetruecolor($W, $H);
         imagealphablending($im, true);
         $c = fn($r, $g, $b) => imagecolorallocate($im, $r, $g, $b);
         $bg = $c(243, 244, 248); $white = $c(255, 255, 255); $ink = $c(17, 24, 39); $muted = $c(107, 114, 128); $line = $c(229, 231, 235);
         imagefilledrectangle($im, 0, 0, $W, $H, $bg);
-        // Đầu ảnh: dải màu hồng → đỏ
+        [, $c1, $c2] = self::IMG_THEMES[$o['theme']];
         for ($y = 0; $y < $head - 20; $y++) {
             $t = $y / ($head - 20);
-            $col = $c((int)(190 + (244 - 190) * $t), (int)(24 + (63 - 24) * $t), (int)(93 + (94 - 93) * $t));
-            imageline($im, 0, $y, $W, $y, $col);
+            imageline($im, 0, $y, $W, $y, $c((int)($c1[0] + ($c2[0] - $c1[0]) * $t), (int)($c1[1] + ($c2[1] - $c1[1]) * $t), (int)($c1[2] + ($c2[2] - $c1[2]) * $t)));
         }
         $txt = function ($size, $x, $y, $color, $s) use ($im, $F) { imagettftext($im, $size, 0, $x, $y, $color, $F, $s); };
         $width = function ($size, $s) use ($F) { $b = imagettfbbox($size, 0, $F, $s); return abs($b[2] - $b[0]); };
-        $st = self::stats($sp);
-        $txt(40, 48, 82, $white, 'TOP ỦNG HỘ');
-        $sub = self::imgText($group['title'] ?? Space::title($sp), 40);
-        if ($sub !== '') $txt(20, 50, 124, $c(255, 228, 236), $sub);
-        $txt(22, 50, 172, $white, 'Tổng: ' . Wallet::money($st['total']) . '  ·  ' . $st['count'] . ' lượt');
+        $fit = function ($s, $size, $room) use ($width) { while (mb_strlen($s) > 2 && $width($size, $s) > $room) $s = rtrim(mb_substr($s, 0, mb_strlen($s) - 2)) . '…'; return $s; };
+        $y = 82;
+        $txt(40, 48, $y, $white, $fit($title, 40, $W - 96));
+        if ($sub !== '') { $y += 42; $txt(20, 50, $y, imagecolorallocatealpha($im, 255, 255, 255, 25), $fit($sub, 20, $W - 100)); }
+        if ($total !== '') { $y += 48; $txt(22, 50, $y, $white, $fit($total, 22, $W - 100)); }
         // Thẻ danh sách
-        $cardTop = $head - 34;
-        imagefilledrectangle($im, 28, $cardTop, $W - 28, $head + count($top) * $rowH + 10, $white);
+        imagefilledrectangle($im, 28, $head - 34, $W - 28, $head + count($top) * $rowH + 10, $white);
         $medal = [[245, 180, 0], [156, 163, 175], [205, 127, 50]];
         foreach ($top as $i => $t) {
             $y0 = $head + $i * $rowH - 20;
             $cy = $y0 + (int)($rowH / 2);
             if ($i > 0) imageline($im, 48, $y0, $W - 48, $y0, $line);
+            $n = (string)($i + 1);
             if ($i < 3) {
                 imagefilledellipse($im, 90, $cy, 52, 52, $c(...$medal[$i]));
-                $n = (string)($i + 1);
                 $txt(22, 90 - (int)($width(22, $n) / 2), $cy + 11, $white, $n);
             } else {
-                $n = (string)($i + 1);
                 $txt(24, 90 - (int)($width(24, $n) / 2), $cy + 12, $muted, $n);
             }
             $amount = Wallet::money($t['total']);
             $aw = $width(26, $amount);
             $txt(26, $W - 60 - $aw, $cy + 12, $ink, $amount);
-            $name = self::imgText($t['name'], 40);
-            $room = $W - 60 - $aw - 30 - 140; // chừa chỗ cho số tiền
-            while (mb_strlen($name) > 2 && $width(24, $name) > $room) $name = rtrim(mb_substr($name, 0, mb_strlen($name) - 2)) . '…';
-            $un = $t['username'] && $t['name'] !== '@' . $t['username'] ? '@' . $t['username'] : '';
-            $txt(24, 140, $cy - ($un ? 4 : -2), $ink, $name);
-            $meta = trim(($un ? $un . '  ·  ' : '') . $t['count'] . ' lượt');
-            $txt(16, 142, $cy + ($un ? 26 : 30), $muted, $meta);
+            $un = $o['username'] && $t['username'] && $t['name'] !== '@' . $t['username'] ? '@' . $t['username'] : '';
+            $meta = trim(($un ? $un : '') . ($un && $o['count'] ? '  ·  ' : '') . ($o['count'] ? $t['count'] . ' lượt' : ''));
+            $name = $fit(self::imgText($t['name'], 40), 24, $W - 60 - $aw - 30 - 140);
+            $txt(24, 140, $cy - ($meta !== '' ? 4 : -10), $ink, $name);
+            if ($meta !== '') $txt(16, 142, $cy + 26, $muted, $fit($meta, 16, $W - 60 - $aw - 30 - 142));
         }
-        $txt(18, 50, $H - 28, $muted, 'Cảm ơn mọi người đã ủng hộ!  ·  ' . date('H:i d/m/Y'));
+        if ($footer !== '') $txt(18, 50, $H - 28, $muted, $fit($footer, 18, $W - 100));
         $dir = DATA_DIR . '/tmp';
         if (!is_dir($dir)) @mkdir($dir, 0755, true);
         $path = $dir . '/donate_top_' . $sp . '_' . bin2hex(random_bytes(4)) . '.png';
