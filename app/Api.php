@@ -133,6 +133,7 @@ class Api
             'donate/create' => 'donateCreate',
             'donate/check' => 'donateCheck',
             'donate/admin' => 'donateAdmin',
+            'donate/preview' => 'donatePreview',
             'donate/add' => 'donateAdd',
             'donate/delete' => 'donateDelete',
             'amnesty/link/paid' => 'amnestyLinkPaid',
@@ -241,7 +242,7 @@ class Api
         $writeRoutes = ['install', 'auth/login', 'auth/register', 'auth/logout', 'me/update', 'me/link-code', 'me/unlink'];
         if (!isset($map[$route])) fail('Không tìm thấy API', 404);
         $fn = $map[$route];
-        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file', 'donate/admin'], true);
+        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file', 'donate/admin', 'donate/preview'], true);
         if ($isWrite && $this->method !== 'POST') fail('Phương thức không hợp lệ', 405);
         json_out(['ok' => true, 'data' => $this->$fn()]);
     }
@@ -2164,9 +2165,27 @@ class Api
     private function donateAdmin(): array
     {
         [$u, $sp] = $this->spAdmin();
-        return ['config' => Donate::config($sp) + ['default_message' => Donate::DEFAULT_MESSAGE, 'default_button' => Donate::DEFAULT_BUTTON, 'link' => Donate::link(null, $sp)],
+        return ['config' => Donate::config($sp) + ['default_message' => Donate::DEFAULT_MESSAGE, 'default_button' => Donate::DEFAULT_BUTTON, 'link' => Donate::link(null, $sp),
+                'img_default' => Donate::IMG_DEFAULT, 'img_themes' => Donate::imgThemes(), 'can_image' => Donate::canImage()],
             'all_groups' => array_map(fn($g) => ['id' => (int)$g['id'], 'title' => $g['title']], DB::all('SELECT g.id, g.title FROM tg_groups g WHERE g.active = 1 AND ' . Space::groupsSql($sp, 'g') . ' ORDER BY g.title')),
             'stats' => Donate::stats($sp), 'recent' => Donate::recent($sp, 30), 'top' => Donate::top($sp, 10)];
+    }
+
+    /** Admin: xem trước ảnh bảng top theo cài đặt đang sửa (chưa lưu). Chưa có ai ủng hộ → dữ liệu mẫu. */
+    private function donatePreview(): array
+    {
+        [$u, $sp] = $this->spAdmin();
+        if (!Donate::canImage()) fail('Máy chủ thiếu thư viện GD (hoặc font) nên không vẽ được ảnh');
+        $g = null;
+        if ($gid = $this->int('group_id')) $g = DB::get('SELECT id, title FROM tg_groups WHERE id = ? AND ' . Space::groupsSql($sp, 'tg_groups'), [$gid]) ?: null;
+        $opt = [];
+        foreach (['title', 'sub', 'total', 'footer', 'theme', 'limit', 'username', 'count'] as $k) $opt[$k] = (string)$this->in($k, '');
+        $path = Donate::topImage($sp, $g, $opt, true) ?: fail('Không vẽ được ảnh');
+        header('Content-Type: image/png');
+        header('Cache-Control: no-store');
+        readfile($path);
+        @unlink($path);
+        exit;
     }
 
     private function donateAdd(): array

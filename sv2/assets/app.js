@@ -3819,6 +3819,24 @@
             <label class="field"><span class="lbl">Chữ trên nút dưới thông báo</span><input class="input" name="button" maxlength="40" value="${esc(dn.config.button)}"></label>
             <label class="field"><span class="lbl">Lời giới thiệu ở trang ủng hộ</span><textarea class="input" name="title" rows="2" placeholder="VD: Mọi khoản ủng hộ dùng để duy trì bot và tổ chức sự kiện">${esc(dn.config.title)}</textarea></label>
           </div>
+          <div class="card card-pad stack" data-dnimg>
+            <div class="row between"><h3>🖼 Ảnh bảng top ủng hộ</h3><button type="button" class="btn sm ghost" data-dnimgreset>${icon('refresh', 'sm')}Mặc định</button></div>
+            ${dn.config.can_image ? '' : `<div class="alert warn">${icon('alert')}<div class="xs">Máy chủ thiếu thư viện <b>GD</b> nên không vẽ được ảnh — bot sẽ gửi chữ.</div></div>`}
+            <div class="xs muted">Biến: <code>{group}</code> tên nhóm · <code>{total}</code> tổng tiền · <code>{count}</code> số lượt · <code>{time}</code> giờ + ngày · <code>{date}</code> ngày. Gõ <code>-</code> để ẩn dòng đó. Không dùng được emoji (font ảnh không có).</div>
+            <label class="field"><span class="lbl">Tiêu đề</span><input class="input" name="img_title" maxlength="80" value="${esc(dn.config.img.title)}" placeholder="${esc(dn.config.img_default.title)}"></label>
+            <label class="field"><span class="lbl">Dòng phụ</span><input class="input" name="img_sub" maxlength="80" value="${esc(dn.config.img.sub || '-')}" placeholder="${esc(dn.config.img_default.sub)}"></label>
+            <label class="field"><span class="lbl">Dòng tổng</span><input class="input" name="img_total" maxlength="80" value="${esc(dn.config.img.total || '-')}" placeholder="${esc(dn.config.img_default.total)}"></label>
+            <label class="field"><span class="lbl">Chân ảnh</span><input class="input" name="img_footer" maxlength="80" value="${esc(dn.config.img.footer || '-')}" placeholder="${esc(dn.config.img_default.footer)}"></label>
+            <div class="field"><span class="lbl">Màu</span><div class="row wrap" style="gap:8px">${dn.config.img_themes.map((t) => `<label title="${esc(t.name)}" style="cursor:pointer"><input type="radio" name="img_theme" value="${t.id}" ${dn.config.img.theme === t.id ? 'checked' : ''} hidden><span style="display:block;width:34px;height:34px;border-radius:50%;background:linear-gradient(180deg,${t.from},${t.to});box-shadow:0 0 0 ${dn.config.img.theme === t.id ? '3px var(--primary)' : '1px var(--border)'}"></span></label>`).join('')}</div></div>
+            <div class="grid grid-2">
+              <label class="field"><span class="lbl">Số người trên ảnh</span><input class="input" name="img_limit" inputmode="numeric" value="${dn.config.img.limit}"></label>
+              <label class="field"><span class="lbl">Xem trước với nhóm</span><select class="input" name="img_group">${dn.all_groups.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join('') || '<option value="">—</option>'}</select></label>
+            </div>
+            <label class="row small" style="gap:8px"><input type="checkbox" name="img_username" ${dn.config.img.username ? 'checked' : ''}> Hiện @username</label>
+            <label class="row small" style="gap:8px"><input type="checkbox" name="img_count" ${dn.config.img.count ? 'checked' : ''}> Hiện số lượt ủng hộ</label>
+            ${dn.config.can_image ? `<div><div class="row between" style="margin-bottom:6px"><b class="small">Xem trước</b><span class="xs muted">${dn.stats.count ? 'Dữ liệu thật · chưa lưu vẫn xem được' : 'Chưa có ai ủng hộ — dùng dữ liệu mẫu'}</span></div>
+              <img data-dnprev alt="Xem trước ảnh top" style="width:100%;border-radius:12px;border:1px solid var(--border);background:var(--bg);min-height:120px;display:block;transition:opacity .2s"></div>` : ''}
+          </div>
           <div class="card card-pad stack">
             <h3>Nhóm nhận lời cảm ơn</h3>
             <div class="xs muted">Người ủng hộ chọn nhóm trong danh sách này. Không chọn nhóm nào = cho chọn mọi nhóm. Chuyển khoản không có mã thì gửi vào các nhóm được chọn ở đây.</div>
@@ -3891,11 +3909,36 @@
             } catch (err) { toast(err.message, 'err'); }
           });
         };
+        // Ảnh bảng top: xem trước theo nội dung đang sửa (chưa cần lưu)
+        const imgOpt = () => {
+          const f = formData($('#fdnc', root));
+          return { title: f.img_title, sub: f.img_sub, total: f.img_total, footer: f.img_footer, theme: f.img_theme || 'pink', limit: +f.img_limit || 10, username: f.img_username ? 1 : 0, count: f.img_count ? 1 : 0 };
+        };
+        const imgBox = $('[data-dnimg]', root);
+        const prev = $('[data-dnprev]', root);
+        let prevT;
+        const drawPrev = () => {
+          if (!prev) return;
+          prev.style.opacity = '.5';
+          prev.src = API + '?r=donate/preview&' + new URLSearchParams({ ...imgOpt(), group_id: imgBox.querySelector('[name=img_group]').value || '', _: Date.now() }).toString();
+        };
+        if (prev) { prev.onload = () => { prev.style.opacity = '1'; }; prev.onerror = () => { prev.style.opacity = '1'; toast('Không tải được ảnh xem trước', 'err'); }; drawPrev(); }
+        const queuePrev = () => { clearTimeout(prevT); prevT = setTimeout(drawPrev, 450); };
+        const paintSw = () => imgBox.querySelectorAll('[name=img_theme]').forEach((r) => { r.nextElementSibling.style.boxShadow = r.checked ? '0 0 0 3px var(--primary)' : '0 0 0 1px var(--border)'; });
+        imgBox.addEventListener('input', queuePrev);
+        imgBox.addEventListener('change', (e) => { if (e.target.name === 'img_theme') paintSw(); queuePrev(); });
+        imgBox.querySelector('[data-dnimgreset]').onclick = () => {
+          const D = dn.config.img_default, set = (n, v) => { imgBox.querySelector(`[name=${n}]`).value = v; };
+          set('img_title', D.title); set('img_sub', D.sub); set('img_total', D.total); set('img_footer', D.footer); set('img_limit', 10);
+          imgBox.querySelector('[name=img_username]').checked = true; imgBox.querySelector('[name=img_count]').checked = true;
+          const pk = imgBox.querySelector('[name=img_theme][value=pink]'); if (pk) pk.checked = true;
+          paintSw(); drawPrev(); toast('Đã đặt lại, bấm Lưu để áp dụng');
+        };
         $('#fdnc', root).onsubmit = async (e) => {
           e.preventDefault();
           const f = formData(e.target);
           try {
-            await api('payments/save', { donate: { enabled: f.enabled, image: f.image, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng] } });
+            await api('payments/save', { donate: { enabled: f.enabled, image: f.image, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng], img: imgOpt() } });
             toast('Đã lưu'); await boot(); render();
           } catch (err) { toast(err.message, 'err'); }
         };
