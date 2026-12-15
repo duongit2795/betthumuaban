@@ -2140,7 +2140,7 @@ class Api
         return [
             'sp' => $sp, 'site' => Space::title($sp), 'enabled' => $c['enabled'], 'min' => $c['min'], 'title' => $c['title'], 'button' => $c['button'],
             'groups' => $c['enabled'] ? Donate::groups($sp) : [], 'group_id' => $g ? (int)$g['id'] : null,
-            'stats' => Donate::stats($sp), 'top' => Donate::top($sp, 10), 'recent' => Donate::recent($sp, 10),
+            'stats' => Donate::stats($sp), 'top' => Donate::maskRows(Donate::top($sp, 10), $sp), 'recent' => Donate::maskRows(Donate::recent($sp, 10), $sp),
             'me' => $u ? ($u['display_name'] ?: $u['username']) : '',
             'me_username' => Donate::userUsername($u),
         ];
@@ -2179,7 +2179,7 @@ class Api
         $g = null;
         if ($gid = $this->int('group_id')) $g = DB::get('SELECT id, title FROM tg_groups WHERE id = ? AND ' . Space::groupsSql($sp, 'tg_groups'), [$gid]) ?: null;
         $opt = [];
-        foreach (['title', 'sub', 'total', 'footer', 'theme', 'limit', 'username', 'count'] as $k) $opt[$k] = (string)$this->in($k, '');
+        foreach (['title', 'sub', 'total', 'footer', 'theme', 'limit', 'username', 'count', 'blur'] as $k) $opt[$k] = (string)$this->in($k, '');
         $path = Donate::topImage($sp, $g, $opt, true) ?: fail('Không vẽ được ảnh');
         header('Content-Type: image/png');
         header('Cache-Control: no-store');

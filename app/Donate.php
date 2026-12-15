@@ -31,7 +31,9 @@ class Donate
             'img' => self::imgConfig([
                 'title' => $g('donate_img_title', ''), 'sub' => $g('donate_img_sub', ''), 'total' => $g('donate_img_total', ''), 'footer' => $g('donate_img_footer', ''),
                 'theme' => $g('donate_img_theme', ''), 'limit' => $g('donate_img_limit', ''), 'username' => $g('donate_img_username', '1'), 'count' => $g('donate_img_count', '1'),
+                'blur' => $g('donate_img_blur', 'none'),
             ]),
+            'mask_text' => $g('donate_mask_text', '0') === '1', // che tên trong tin nhắn Telegram + trang ủng hộ
             'auto' => $w['enabled'] && $w['has_api'],
         ];
     }
@@ -52,7 +54,9 @@ class Donate
             Space::set('donate_img_limit', $sp, (string)$c['limit']);
             Space::set('donate_img_username', $sp, $c['username'] ? '1' : '0');
             Space::set('donate_img_count', $sp, $c['count'] ? '1' : '0');
+            Space::set('donate_img_blur', $sp, $c['blur']);
         }
+        if (array_key_exists('mask_text', $in)) Space::set('donate_mask_text', $sp, !empty($in['mask_text']) ? '1' : '0');
         if (isset($in['groups'])) {
             $ids = array_values(array_unique(array_map('intval', array_filter((array)$in['groups'], 'is_numeric'))));
             Space::set('donate_groups', $sp, json_encode($ids));
@@ -85,6 +89,34 @@ class Donate
         if ($d['anon']) return 'Ẩn danh';
         if ($d['name'] !== '' && $d['name'] !== null) return $d['name'];
         return !empty($d['username']) ? '@' . $d['username'] : 'Ẩn danh';
+    }
+
+    /** Che tên: mỗi chữ giữ ký tự đầu, VD "Nguyễn Minh Anh" → "N*** M*** A***" */
+    public static function maskName(string $name): string
+    {
+        $name = trim($name);
+        if ($name === '' || $name === 'Ẩn danh') return $name;
+        if ($name[0] === '@') return self::maskUser(substr($name, 1));
+        $words = preg_split('/\s+/u', $name);
+        $out = array_map(fn($w) => preg_match('/^[\p{L}\p{N}]/u', $w) ? mb_substr($w, 0, 1) . '***' : $w, array_slice($words, 0, 3));
+        return implode(' ', $out) . (count($words) > 3 ? '…' : '');
+    }
+
+    /** Che @username, VD "minhanh" → "@mi***" */
+    public static function maskUser(?string $u): string
+    {
+        return $u ? '@' . mb_substr($u, 0, 2) . '***' : '';
+    }
+
+    /** Che tên trong danh sách top / gần đây (khi bật "che tên" cho tin nhắn & trang ủng hộ) */
+    public static function maskRows(array $rows, int $sp): array
+    {
+        if (!self::config($sp)['mask_text']) return $rows;
+        return array_map(function ($r) {
+            $r['name'] = self::maskName($r['name']);
+            if (!empty($r['username'])) $r['username'] = substr(self::maskUser($r['username']), 1);
+            return $r;
+        }, $rows);
     }
 
     /** @username đã ghi (ẩn khi ủng hộ ẩn danh) */
@@ -186,7 +218,23 @@ class Donate
         $out['limit'] = $l ? max(3, min(20, $l)) : 10;
         $out['username'] = !in_array((string)($in['username'] ?? '1'), ['0', 'false', ''], true);
         $out['count'] = !in_array((string)($in['count'] ?? '1'), ['0', 'false', ''], true);
+        $out['blur'] = in_array($in['blur'] ?? '', ['blur', 'mask'], true) ? $in['blur'] : 'none';
         return $out;
+    }
+
+    /** Làm nhoè 1 vùng ảnh (thu nhỏ rồi phóng to + Gaussian) — chữ không đọc được nhưng vẫn thấy có tên */
+    private static function blurBox($im, int $x, int $y, int $w, int $h): void
+    {
+        if ($w < 4 || $h < 4) return;
+        $tmp = imagecreatetruecolor($w, $h);
+        imagecopy($tmp, $im, 0, 0, $x, $y, $w, $h);
+        $sw = max(2, (int)($w / 9)); $sh = max(2, (int)($h / 9));
+        $small = imagecreatetruecolor($sw, $sh);
+        imagecopyresampled($small, $tmp, 0, 0, 0, 0, $sw, $sh, $w, $h);
+        imagecopyresampled($tmp, $small, 0, 0, 0, 0, $w, $h, $sw, $sh);
+        for ($i = 0; $i < 6; $i++) imagefilter($tmp, IMG_FILTER_GAUSSIAN_BLUR);
+        imagecopy($im, $tmp, $x, $y, 0, 0, $w, $h);
+        imagedestroy($small); imagedestroy($tmp);
     }
 
     /** Danh sách màu cho giao diện */
@@ -257,10 +305,20 @@ class Donate
             $aw = $width(26, $amount);
             $txt(26, $W - 60 - $aw, $cy + 12, $ink, $amount);
             $un = $o['username'] && $t['username'] && $t['name'] !== '@' . $t['username'] ? '@' . $t['username'] : '';
+            $anon = $t['name'] === 'Ẩn danh';
+            if ($o['blur'] === 'mask' && !$anon) { $t['name'] = self::maskName($t['name']); $un = $un ? self::maskUser(substr($un, 1)) : ''; }
             $meta = trim(($un ? $un : '') . ($un && $o['count'] ? '  ·  ' : '') . ($o['count'] ? $t['count'] . ' lượt' : ''));
             $name = $fit(self::imgText($t['name'], 40), 24, $W - 60 - $aw - 30 - 140);
             $txt(24, 140, $cy - ($meta !== '' ? 4 : -10), $ink, $name);
-            if ($meta !== '') $txt(16, 142, $cy + 26, $muted, $fit($meta, 16, $W - 60 - $aw - 30 - 142));
+            if ($un !== '' && $o['blur'] === 'blur' && !$anon) {
+                // Làm nhoè: chỉ phần @username, số lượt vẫn đọc được
+                $txt(16, 142, $cy + 26, $muted, $un);
+                if ($o['count']) $txt(16, 142 + $width(16, $un . '  '), $cy + 26, $muted, '·  ' . $t['count'] . ' lượt');
+            } elseif ($meta !== '') $txt(16, 142, $cy + 26, $muted, $fit($meta, 16, $W - 60 - $aw - 30 - 142));
+            if ($o['blur'] === 'blur' && !$anon) {
+                self::blurBox($im, 134, $cy - 34, min($width(24, $name) + 14, $W - 60 - $aw - 30 - 134), 40);
+                if ($un !== '') self::blurBox($im, 136, $cy + 8, $width(16, $un) + 12, 26);
+            }
         }
         if ($footer !== '') $txt(18, 50, $H - 28, $muted, $fit($footer, 18, $W - 100));
         $dir = DATA_DIR . '/tmp';
@@ -294,7 +352,7 @@ class Donate
     {
         $medal = ['🥇', '🥈', '🥉'];
         $lines = [];
-        foreach (self::top($sp, $limit) as $i => $t) $lines[] = ($medal[$i] ?? ($i + 1) . '.') . ' ' . str_replace(['<b>', '</b>'], '', self::tgWho($t['name'], $t['username'])) . ' — <b>' . Wallet::money($t['total']) . '</b>';
+        foreach (self::maskRows(self::top($sp, $limit), $sp) as $i => $t) $lines[] = ($medal[$i] ?? ($i + 1) . '.') . ' ' . str_replace(['<b>', '</b>'], '', self::tgWho($t['name'], $t['username'])) . ' — <b>' . Wallet::money($t['total']) . '</b>';
         return $lines ? implode("\n", $lines) : 'Chưa có ai ủng hộ';
     }
 
@@ -527,8 +585,9 @@ class Donate
         $sp = (int)$d['space_id'];
         $c = self::config($sp);
         $targets = $d['group_id'] ? [(int)$d['group_id']] : $c['groups'];
+        [$who] = self::maskRows([['name' => self::displayName($d), 'username' => self::uname($d)]], $sp);
         $vars = [
-            '{name}' => self::tgWho(self::displayName($d), self::uname($d)), '{username}' => self::uname($d) ? '@' . tg_esc(self::uname($d)) : '', '{amount}' => Wallet::money((int)$d['paid_amount']),
+            '{name}' => self::tgWho($who['name'], $who['username']), '{username}' => $who['username'] ? '@' . tg_esc($who['username']) : '', '{amount}' => Wallet::money((int)$d['paid_amount']),
             '{message}' => $d['message'] !== '' && $d['message'] !== null ? '💬 <i>' . tg_esc($d['message']) . "</i>\n" : '',
             '{total}' => Wallet::money(self::stats($sp)['total']), '{time}' => date('H:i d/m/Y'),
         ];
@@ -567,7 +626,7 @@ class Donate
         $t = "💝 <b>ỦNG HỘ</b>" . ($c['title'] !== '' ? "\n" . tg_esc($c['title']) : '')
             . "\n\n💰 Tổng đã nhận: <b>" . Wallet::money($s['total']) . "</b> · {$s['count']} lượt"
             . ($withImage ? '' : "\n\n🏆 <b>Top ủng hộ</b>\n" . self::topText($sp, 10));
-        $recent = self::recent($sp, 5);
+        $recent = self::maskRows(self::recent($sp, 5), $sp);
         if ($recent) {
             $t .= "\n\n🕒 <b>Gần đây</b>\n" . implode("\n", array_map(fn($r) => '• ' . str_replace(['<b>', '</b>'], '', self::tgWho($r['name'], $r['username'])) . ' — ' . Wallet::money($r['amount']), $recent));
         }
