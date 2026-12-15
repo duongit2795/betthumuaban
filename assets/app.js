@@ -3745,6 +3745,9 @@
             </div>
             <label class="row small" style="gap:8px"><input type="checkbox" name="img_username" ${dn.config.img.username ? 'checked' : ''}> Hiện @username</label>
             <label class="row small" style="gap:8px"><input type="checkbox" name="img_count" ${dn.config.img.count ? 'checked' : ''}> Hiện số lượt ủng hộ</label>
+            <div class="field"><span class="lbl">Làm mờ tên người ủng hộ trên ảnh</span><div class="chips" style="flex-wrap:wrap">${[['none', 'Không'], ['blur', '🌫 Làm nhoè tên'], ['mask', '✱ Che ký tự (N*** A***)']].map(([k, l]) => `<label class="chip ${dn.config.img.blur === k ? 'active' : ''}" style="cursor:pointer"><input type="radio" name="img_blur" value="${k}" ${dn.config.img.blur === k ? 'checked' : ''} hidden>${l}</label>`).join('')}</div>
+              <div class="hint">Làm nhoè: tên và @username bị nhoè, vẫn thấy hạng và số tiền. "Ẩn danh" giữ nguyên.</div></div>
+            <label class="row small" style="gap:8px;align-items:flex-start"><input type="checkbox" name="mask_text" style="margin-top:3px" ${dn.config.mask_text ? 'checked' : ''}><span>Che tên cả trong <b>tin nhắn Telegram</b> và <b>trang ủng hộ</b> (VD N*** A***, @mi***)</span></label>
             ${dn.config.can_image ? `<div><div class="row between" style="margin-bottom:6px"><b class="small">Xem trước</b><span class="xs muted">${dn.stats.count ? 'Dữ liệu thật · chưa lưu vẫn xem được' : 'Chưa có ai ủng hộ — dùng dữ liệu mẫu'}</span></div>
               <img data-dnprev alt="Xem trước ảnh top" style="width:100%;border-radius:12px;border:1px solid var(--border);background:var(--bg);min-height:120px;display:block;transition:opacity .2s"></div>` : ''}
           </div>
@@ -3823,7 +3826,7 @@
         // Ảnh bảng top: xem trước theo nội dung đang sửa (chưa cần lưu)
         const imgOpt = () => {
           const f = formData($('#fdnc', root));
-          return { title: f.img_title, sub: f.img_sub, total: f.img_total, footer: f.img_footer, theme: f.img_theme || 'pink', limit: +f.img_limit || 10, username: f.img_username ? 1 : 0, count: f.img_count ? 1 : 0 };
+          return { title: f.img_title, sub: f.img_sub, total: f.img_total, footer: f.img_footer, theme: f.img_theme || 'pink', limit: +f.img_limit || 10, username: f.img_username ? 1 : 0, count: f.img_count ? 1 : 0, blur: f.img_blur || 'none' };
         };
         const imgBox = $('[data-dnimg]', root);
         const prev = $('[data-dnprev]', root);
@@ -3837,19 +3840,24 @@
         const queuePrev = () => { clearTimeout(prevT); prevT = setTimeout(drawPrev, 450); };
         const paintSw = () => imgBox.querySelectorAll('[name=img_theme]').forEach((r) => { r.nextElementSibling.style.boxShadow = r.checked ? '0 0 0 3px var(--primary)' : '0 0 0 1px var(--border)'; });
         imgBox.addEventListener('input', queuePrev);
-        imgBox.addEventListener('change', (e) => { if (e.target.name === 'img_theme') paintSw(); queuePrev(); });
+        imgBox.addEventListener('change', (e) => {
+          if (e.target.name === 'img_theme') paintSw();
+          if (e.target.name === 'img_blur') imgBox.querySelectorAll('[name=img_blur]').forEach((r) => r.parentElement.classList.toggle('active', r.checked));
+          queuePrev();
+        });
         imgBox.querySelector('[data-dnimgreset]').onclick = () => {
           const D = dn.config.img_default, set = (n, v) => { imgBox.querySelector(`[name=${n}]`).value = v; };
           set('img_title', D.title); set('img_sub', D.sub); set('img_total', D.total); set('img_footer', D.footer); set('img_limit', 10);
           imgBox.querySelector('[name=img_username]').checked = true; imgBox.querySelector('[name=img_count]').checked = true;
           const pk = imgBox.querySelector('[name=img_theme][value=pink]'); if (pk) pk.checked = true;
+          imgBox.querySelector('[name=img_blur][value=none]').checked = true; imgBox.querySelectorAll('[name=img_blur]').forEach((r) => r.parentElement.classList.toggle('active', r.checked));
           paintSw(); drawPrev(); toast('Đã đặt lại, bấm Lưu để áp dụng');
         };
         $('#fdnc', root).onsubmit = async (e) => {
           e.preventDefault();
           const f = formData(e.target);
           try {
-            await api('payments/save', { donate: { enabled: f.enabled, image: f.image, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng], img: imgOpt() } });
+            await api('payments/save', { donate: { enabled: f.enabled, image: f.image, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng], img: imgOpt(), mask_text: f.mask_text } });
             toast('Đã lưu'); await boot(); render();
           } catch (err) { toast(err.message, 'err'); }
         };
