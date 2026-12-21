@@ -372,6 +372,11 @@ class BotHandler
         $flags = Rules::run($this->api, $this->botUsername, $this->botTgId, $group, $msg, $member, $isAdmin, $text,
             fn(int $uid) => $this->isAdmin($group, $uid), (int)$this->bot['id']);
 
+        // Máy tính: tin nhắn là phép tính (VD 123+65) → bot trả lời kết quả, tự xoá sau N giây
+        if (!$isCommand && !($flags & (Rules::DELETED | Rules::HANDLED)) && empty($from['is_bot']) && isset($msg['text'])) {
+            $this->safe(fn() => Calc::handle($this->api, (int)$this->bot['id'], $group, $msg));
+        }
+
         // Đóng dấu ảnh chống copy: ảnh thành viên → gửi lại bản có chữ mờ, xoá ảnh gốc
         if (!($flags & Rules::DELETED) && (!empty($msg['photo']) || !empty($msg['document']))) {
             $this->safe(fn() => Watermark::handle($this->api, $group, $msg, $member, $isAdmin));

@@ -170,6 +170,7 @@ class Api
             'features/reset' => 'featureReset',
             'features/group' => 'groupFeatures',
             'features/username' => 'usernameFeature',
+            'features/calc' => 'calcFeature',
             'settings/export' => 'settingsExport',
             'settings/import' => 'settingsImport',
             'gdtg' => 'gdtg',
@@ -242,7 +243,7 @@ class Api
         $writeRoutes = ['install', 'auth/login', 'auth/register', 'auth/logout', 'me/update', 'me/link-code', 'me/unlink'];
         if (!isset($map[$route])) fail('Không tìm thấy API', 404);
         $fn = $map[$route];
-        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file', 'donate/admin', 'donate/preview'], true);
+        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'features/calc', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file', 'donate/admin', 'donate/preview'], true);
         if ($isWrite && $this->method !== 'POST') fail('Phương thức không hợp lệ', 405);
         json_out(['ok' => true, 'data' => $this->$fn()]);
     }
@@ -1486,6 +1487,7 @@ class Api
             'bot' => TgLogin::bots()[0] ?? null,
             'features' => [
                 'require_username' => UsernameGuard::config() + ['actions' => UsernameGuard::ACTIONS, 'default_text' => UsernameGuard::DEFAULTS['text']],
+                'calc' => Calc::config() + ['default_text' => Calc::DEFAULTS['text']],
             ],
             'groups' => array_map(fn($g) => ['id' => (int)$g['id'], 'title' => $g['title']], DB::all('SELECT id, title FROM tg_groups WHERE active = 1 ORDER BY title')),
         ];
@@ -1503,11 +1505,27 @@ class Api
     /** Lưu tính năng mặc định (hiện có: yêu cầu đặt username) */
     private function commandFeature(): array
     {
+        if ($this->in('feature') === 'calc') {
+            [$u, $g] = $this->featScope();
+            $c = Calc::save((array)$this->in('config', []), $g, $u['username']);
+            Repo::log($g ? (int)$g['id'] : null, $u['username'], 'system', null, 'Máy tính trong nhóm: ' . ($c['enabled'] ? 'bật' . ($c['autodel'] ? ' · tự xoá sau ' . $c['autodel'] . 's' : '') : 'tắt'));
+            return ['config' => $c];
+        }
         if ($this->in('feature') !== 'require_username') fail('Tính năng không hợp lệ');
         [$u, $g] = $this->featScope();
         $c = UsernameGuard::save((array)$this->in('config', []), $g, $u['username']);
         Repo::log($g ? (int)$g['id'] : null, $u['username'], 'system', null, 'Yêu cầu đặt username: ' . ($c['enabled'] ? 'bật · ' . UsernameGuard::ACTIONS[$c['action']] : 'tắt'));
         return ['config' => $c];
+    }
+
+    /** Máy tính trong nhóm: cài đặt chung / riêng nhóm (trang riêng) */
+    private function calcFeature(): array
+    {
+        [$u, $g] = $this->featScope();
+        return [
+            'features' => ['calc' => Calc::config($g) + ['default_text' => Calc::DEFAULTS['text']]],
+            'scope' => $this->featInfo('calc', $g), 'groups' => $this->featGroups($g), 'can_edit' => true,
+        ];
     }
 
     /** Yêu cầu đặt Username: cài đặt chung / riêng nhóm (trang riêng) */
