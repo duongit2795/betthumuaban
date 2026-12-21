@@ -400,7 +400,7 @@
     const path = current();
     const direct = (p) => (p === '/' ? path === '/' : path === p || path.startsWith(p + '/') || (p === '/groups' && path.startsWith('/group/')) || (p === '/rules' && path === '/commands'));
     const inTabs = items.tab.some(([p]) => p !== '/more' && direct(p));
-    const isActive = (p) => direct(p) || (p === '/more' && !inTabs && ['/users', '/system', '/account', '/me', '/rules', '/commands', '/rank', '/ads', '/wallet', '/amnesty', '/hateban', '/donate', '/payments', '/learn', '/keyboard', '/gates', '/mylogs', '/checkin', '/tags', '/tagshop', '/exchange', '/giftcode', '/vip', '/captcha', '/antiraid', '/watermark', '/nameguard', '/admin', '/plan', '/username', '/unban', '/dm', '/gdtg', '/escrow'].some((x) => path.startsWith(x)));
+    const isActive = (p) => direct(p) || (p === '/more' && !inTabs && ['/users', '/system', '/account', '/me', '/rules', '/commands', '/rank', '/ads', '/wallet', '/amnesty', '/hateban', '/donate', '/payments', '/learn', '/keyboard', '/gates', '/mylogs', '/checkin', '/tags', '/tagshop', '/exchange', '/giftcode', '/vip', '/captcha', '/antiraid', '/watermark', '/nameguard', '/admin', '/plan', '/username', '/calc', '/unban', '/dm', '/gdtg', '/escrow'].some((x) => path.startsWith(x)));
     $('#tabbar').innerHTML = items.tab.map(([p, ic, t]) => `<a href="#${p}" class="${isActive(p) ? 'active' : ''}">${icon(ic)}<span>${t}</span></a>`).join('');
     $('#sidebar').innerHTML = `<div class="brand"><img src="assets/icon.svg" alt="">${esc(S.site)}</div>`
       + items.side.map(([p, ic, t]) => `<a href="#${p}" class="nav ${isActive(p) && !(p === '/more') ? 'active' : ''}">${icon(ic)}${t}</a>`).join('')
@@ -2454,6 +2454,11 @@
             <div class="feat-ico">🔖</div>
             <div class="grow"><div class="row wrap" style="gap:6px"><b>Yêu cầu đặt Username</b>${ru.enabled ? '<span class="badge green">Đang bật</span>' : '<span class="badge">Tắt</span>'}</div>
             <div class="xs text-2" style="margin-top:3px">${ru.enabled ? `${esc(ru.actions[ru.action])} · ${scope}${ru.on_join ? ' · kiểm tra khi vào nhóm' : ''}` : 'Bắt thành viên phải có @username Telegram mới được nhắn tin'}</div></div>
+            <span class="chev">${icon('chevron')}</span></button>
+          <button type="button" class="list-item cmd-row" data-feature="calc">
+            <div class="feat-ico">🧮</div>
+            <div class="grow"><div class="row wrap" style="gap:6px"><b>Máy tính trong nhóm</b>${d.features.calc.enabled ? '<span class="badge green">Đang bật</span>' : '<span class="badge">Tắt</span>'}</div>
+            <div class="xs text-2" style="margin-top:3px">${d.features.calc.enabled ? `${d.features.calc.groups.length ? d.features.calc.groups.length + ' nhóm' : 'tất cả nhóm'} · ${d.features.calc.autodel ? 'tự xoá kết quả sau ' + calcDelLabel(d.features.calc.autodel) : 'không tự xoá'}` : 'Gõ 123+65 trong nhóm → bot trả lời kết quả, tự xoá sau ít phút'}</div></div>
             <span class="chev">${icon('chevron')}</span></button></div>`;
         })()}
         ${groups.map(([k, t]) => `<div class="section-title"><h2>${t}</h2></div><div class="list">${d.commands.filter((c) => c.scope === k).map(row).join('')}</div>`).join('')}
@@ -2461,6 +2466,7 @@
       mount: (root) => {
         root.addEventListener('click', async (e) => {
           if (e.target.closest('[data-feature="require_username"]')) return usernameSheet(d, () => render());
+          if (e.target.closest('[data-feature="calc"]')) return calcSheet(d, () => render());
           const b = e.target.closest('[data-cmd]');
           if (b) commandSheet(d.commands.find((c) => c.key === b.dataset.cmd), d.can_edit, () => render());
           if (e.target.closest('[data-resetall]')) {
@@ -2471,6 +2477,70 @@
       },
     };
   }, { manage: true, title: 'Lệnh' });
+
+  const calcDelLabel = (sec) => (sec >= 3600 && sec % 3600 === 0 ? sec / 3600 + ' giờ' : sec >= 60 && sec % 60 === 0 ? sec / 60 + ' phút' : sec + ' giây');
+
+  // Tính năng mặc định: máy tính trong nhóm (gõ 123+65 → bot trả lời kết quả)
+  function calcSheet(d, onSaved, gid = 0) {
+    const cc = d.features.calc;
+    const can = d.can_edit;
+    const dis = can ? '' : 'disabled';
+    const autodelOpts = [[0, 'Không xoá'], [10, '10 giây'], [30, '30 giây'], [60, '1 phút'], [120, '2 phút'], [300, '5 phút'], [600, '10 phút'], [1800, '30 phút'], [3600, '1 giờ']];
+    if (!autodelOpts.some(([v]) => v === cc.autodel)) autodelOpts.push([cc.autodel, cc.autodel + ' giây']);
+    const examples = [['123+65', '123 + 65', '188'], ['1.500.000*3', '1.500.000 × 3', '4.500.000'], ['200k*10%', '200k × 10%', '20.000'], ['(2+3)x4', '(2 + 3) × 4', '20'], ['10/3', '10 ÷ 3', '3,33333333']];
+    sheet(`<div class="sheet-head"><div class="feat-ico">🧮</div><h2>Máy tính trong nhóm</h2><button class="btn icon ghost" data-close>${icon('x')}</button></div>
+      <div class="alert info" style="margin-bottom:12px">${icon('info')}<div class="small">Thành viên gõ <b>phép tính</b> vào nhóm (VD <code>123+65</code>) → bot trả lời <b>kết quả</b> và tự xoá sau thời gian cài đặt. Hỗ trợ <code>+ - * / x × ÷ ^ % ( )</code>, số kiểu <code>1.500.000</code>, <code>1,5</code>, <code>200k</code>, <code>2tr</code>. Tin chỉ có 1 số, số điện thoại (0901-234-567), ngày tháng (12/12/2026) hay tin có chữ được bỏ qua.</div></div>
+      <form id="fcalc" class="stack">
+        <div class="card" style="box-shadow:none">
+          ${sw('enabled', cc.enabled, 'Bật máy tính trong nhóm')}
+          ${sw('reply', cc.reply, 'Trả lời vào tin phép tính', 'Kết quả hiện dạng trả lời tin của thành viên')}
+          ${sw('delete_question', cc.delete_question, 'Xoá luôn tin phép tính', 'Xoá cùng lúc với tin kết quả (bot cần quyền Xoá tin nhắn)')}
+        </div>
+        <div class="field ${gid ? 'hidden' : ''}"><span class="lbl">Áp dụng cho</span>
+          <div class="chips" style="flex-wrap:wrap"><button type="button" class="chip ${cc.groups.length ? '' : 'active'}" data-allgroups ${dis}>Tất cả nhóm</button>
+          ${d.groups.map((g) => `<button type="button" class="chip ${cc.groups.includes(g.id) ? 'active' : ''}" data-gsel="${g.id}" ${dis}>${esc(g.title)}</button>`).join('')}</div></div>
+        <label class="field"><span class="lbl">Tự xoá tin kết quả sau</span><select class="input" name="autodel" ${dis}>${autodelOpts.map(([v, t]) => `<option value="${v}" ${v === cc.autodel ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="field"><span class="lbl">Mẫu tin kết quả</span><input class="input" name="text" maxlength="500" value="${esc(cc.text)}" ${dis}>
+          <div class="hint">Biến: <code>{expr}</code> phép tính · <code>{result}</code> kết quả · <code>{name}</code> tên người hỏi. Hỗ trợ &lt;b&gt; &lt;i&gt; &lt;code&gt;.</div></label>
+        <div class="field"><span class="lbl">Thử phép tính</span><select class="input" name="ex">${examples.map(([q], i) => `<option value="${i}">${esc(q)}</option>`).join('')}</select></div>
+        <div class="pv"><div class="pv-label">👁 Xem trước</div><div class="pv-body" id="cpv"></div></div>
+        ${can ? `<div class="grid grid-2"><button type="button" class="btn" data-deftext>${icon('refresh', 'sm')}Mẫu mặc định</button><button class="btn primary">${icon('check', 'sm')}Lưu</button></div>`
+          : `<div class="alert info">${icon('lock')}<div class="xs">Chỉ admin web được thay đổi.</div></div>`}
+      </form>`, (el, close) => {
+      const f = $('#fcalc', el);
+      let groupsSel = [...cc.groups];
+      const preview = () => {
+        const [q, ex, res] = examples[+f.ex.value || 0];
+        const del = +f.autodel.value;
+        const t = f.text.value.replace(/\{expr\}/g, ex).replace(/\{result\}/g, res).replace(/\{name\}/g, 'Minh Anh');
+        $('#cpv', el).innerHTML = `<div class="xs muted" style="margin-bottom:6px">Minh Anh: <b>${esc(q)}</b></div>${f.reply.checked ? `<div class="xs muted" style="border-left:3px solid var(--primary);padding-left:6px;margin-bottom:4px">↪ ${esc(q)}</div>` : ''}${previewText(t)}<div class="xs muted" style="margin-top:6px">${del ? `🗑 Tự xoá sau ${esc(f.autodel.selectedOptions[0].textContent)}${f.delete_question.checked ? ' (cả tin phép tính)' : ''}` : 'Không tự xoá'}</div>`;
+      };
+      preview();
+      el.addEventListener('input', preview);
+      el.addEventListener('change', preview);
+      el.addEventListener('click', (e) => {
+        const all = e.target.closest('[data-allgroups]');
+        const g = e.target.closest('[data-gsel]');
+        if (all) groupsSel = [];
+        if (g) { const id = Number(g.dataset.gsel); groupsSel = groupsSel.includes(id) ? groupsSel.filter((x) => x !== id) : [...groupsSel, id]; }
+        if (all || g) {
+          $$('[data-gsel]', el).forEach((b) => b.classList.toggle('active', groupsSel.includes(Number(b.dataset.gsel))));
+          $('[data-allgroups]', el).classList.toggle('active', !groupsSel.length);
+        }
+        if (e.target.closest('[data-deftext]')) { f.text.value = cc.default_text; preview(); }
+      });
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const v = formData(f);
+        await withBtn(f.querySelector('button.primary'), async () => {
+          try {
+            await api('commands/feature', { feature: 'calc', group_id: gid, config: { enabled: v.enabled, reply: v.reply, delete_question: v.delete_question, groups: groupsSel, autodel: Number(v.autodel), text: v.text } });
+            close(); toast(v.enabled ? 'Đã bật máy tính trong nhóm' : 'Đã lưu (đang tắt)'); onSaved();
+          } catch (err) { toast(err.message, 'err'); }
+        });
+      });
+    });
+  }
 
   // Tính năng mặc định: yêu cầu đặt Username Telegram
   function usernameSheet(d, onSaved, gid = 0) {
@@ -5038,6 +5108,25 @@
       },
     };
   }, { manage: true, perm: 'settings', title: 'Điểm danh', back: '/groups' });
+
+  // ================= Máy tính trong nhóm: trang riêng (chung / theo nhóm) =================
+  featureRoute('/calc', async (p = {}) => {
+    const gid = +p.gid || 0;
+    const d = await api('features/calc', undefined, gq(gid));
+    const cc = d.features.calc;
+    return {
+      title: 'Máy tính trong nhóm',
+      html: `${scopeBar(d.scope, '/calc')}
+        <div class="list"><button type="button" class="list-item cmd-row" data-open>
+          <div class="feat-ico">🧮</div><div class="grow"><div class="row wrap" style="gap:6px"><b>Máy tính trong nhóm</b>${cc.enabled ? '<span class="badge green">Đang bật</span>' : '<span class="badge">Tắt</span>'}</div>
+          <div class="xs text-2" style="margin-top:3px">${cc.enabled ? (cc.autodel ? `Tự xoá kết quả sau ${calcDelLabel(cc.autodel)}` : 'Không tự xoá kết quả') : 'Gõ 123+65 trong nhóm → bot trả lời kết quả'}</div></div>
+          <span class="chev">${icon('chevron')}</span></button></div>`,
+      mount: (root) => {
+        bindScope(root, d.scope, '/calc');
+        $('[data-open]', root).onclick = () => calcSheet(d, () => render(), gid);
+      },
+    };
+  }, 'Máy tính trong nhóm');
 
   // ================= Yêu cầu đặt Username: trang riêng (chung / theo nhóm) =================
   featureRoute('/username', async (p = {}) => {

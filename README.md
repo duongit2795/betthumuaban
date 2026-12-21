@@ -100,6 +100,8 @@ Web PHP (chạy tốt trên **aaPanel**) để quản lý nhóm Telegram bằng 
 
 Chat riêng với bot: `/start`, `/login MÃ` (hoặc `/dangnhap`), `/link MÃ`, `/me`, `/sodu` (số dư ví, cách nạp tiền, hình phạt có thể ân xá).
 
+**🧮 Máy tính trong nhóm** (*Lệnh → Lệnh mặc định → Tính năng mặc định*, hoặc cài riêng từng nhóm ở tab *Tính năng* của nhóm): thành viên gõ phép tính vào nhóm, VD `123+65` → bot trả lời `🧮 123 + 65 = 188`. Hỗ trợ `+ - * / x × ÷ ^ % ( )`, số kiểu Việt Nam `1.500.000` / `1,5`, `200k`, `2tr`, `200000+10%` = 220.000; kết quả định dạng `4.500.000`, `3,33333333`. Tự bỏ qua tin có chữ, chỉ 1 số, số điện thoại (`0901-234-567`), ngày tháng (`12/12/2026`), lệnh `/…`. Cài đặt: chọn nhóm áp dụng, **tự xoá tin kết quả sau** 10 giây … 1 giờ (hoặc không xoá), xoá luôn tin phép tính, trả lời vào tin, mẫu tin kết quả (`{expr}` `{result}` `{name}`) có xem trước. Tính toán bằng bộ phân tích riêng, không chạy mã.
+
 **🔖 Yêu cầu đặt Username** (*Lệnh → Lệnh mặc định → Tính năng mặc định*): thành viên chưa có @username khi nhắn tin hoặc vừa vào nhóm sẽ bị *chỉ nhắc* / *xoá tin + nhắc* / *cấm chat cho tới khi đặt username* / *đuổi*. Tin nhắc có nút **✅ Tôi đã đặt username**: bot kiểm tra lại và tự bỏ cấm chat. Chọn nhóm áp dụng, bỏ qua admin, tự xoá tin nhắc, giới hạn tần suất, sửa nội dung (có xem trước).
 
 **Tuỳ chỉnh lệnh mặc định** (*Lệnh → 📚 Lệnh mặc định*): xem chi tiết, cú pháp, ví dụ của từng lệnh; admin web **đổi tên / thêm tên khác** (VD `/me` → `/canhan`, tối đa 5 tên), giữ hoặc tắt tên gốc, bật/tắt lệnh, sửa mô tả trong menu Telegram. Menu "/", `/help` và hướng dẫn của bot tự dùng tên mới. Lệnh tự tạo trùng tên được ưu tiên (trang lệnh sẽ cảnh báo).

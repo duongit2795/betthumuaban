@@ -18,6 +18,7 @@ class GroupFeature
         'learn' => ['Learn', 'Học tập bắt buộc', '📚', '/learn'],
         'checkin' => ['Checkin', 'Điểm danh nhận điểm', '📅', '/checkin'],
         'unban_request' => ['UnbanRequest', 'Yêu cầu mở band', '🔓', '/unbanreq'],
+        'calc' => ['Calc', 'Máy tính trong nhóm', '🧮', '/calc'],
     ];
 
     private static array $cache = [];
