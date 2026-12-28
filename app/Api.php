@@ -135,6 +135,7 @@ class Api
             'donate/sent' => 'donateSent',
             'donate/qr' => 'donateQr',
             'donate/approve' => 'donateApprove',
+            'donate/thanks' => 'donateThanks',
             'donate/reject' => 'donateReject',
             'donate/admin' => 'donateAdmin',
             'donate/preview' => 'donatePreview',
@@ -2208,6 +2209,26 @@ class Api
         exit;
     }
 
+    /** Xem trước tin cảm ơn: theo mẫu đang sửa (chưa lưu), với lượt mẫu (bank / USDT) hoặc lượt đang chờ duyệt */
+    private function donateThanks(): array
+    {
+        [$u, $sp] = $this->spAdmin();
+        [$d, $extra] = Donate::previewDonation($sp, $this->in);
+        $tpl = $this->in('message');
+        $tpl = is_string($tpl) && trim($tpl) !== '' ? mb_substr($tpl, 0, 2000) : null;
+        $t = Donate::thanks($d, $tpl, $extra ? $d : null);
+        $c = Donate::config($sp);
+        $gids = $d['group_id'] ? [(int)$d['group_id']] : $c['groups'];
+        $groups = array_values(array_filter(array_map(fn($id) => ($g = Repo::group((int)$id)) && $g['active'] ? $g['title'] : null, $gids)));
+        $withImage = $c['image'] && Donate::canImage();
+        $short = mb_strlen(strip_tags($t['caption'])) <= 1000;
+        $tg = $d['tg_user_id'] ?? null ?: (!empty($d['user_id']) ? DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']]) : null);
+        return [
+            'text' => $withImage && $short ? $t['caption'] : $t['text'], 'with_image' => $withImage, 'groups' => $groups,
+            'button' => $c['button'], 'dm' => $tg ? $t['dm'] : null, 'amount' => Donate::amountLabel($d), 'sample' => empty($this->in['id']),
+        ];
+    }
+
     private function donateApprove(): array
     {
         [$u, $sp] = $this->spAdmin();
@@ -2243,7 +2264,15 @@ class Api
         if ($gid = $this->int('group_id')) $g = DB::get('SELECT id, title FROM tg_groups WHERE id = ? AND ' . Space::groupsSql($sp, 'tg_groups'), [$gid]) ?: null;
         $opt = [];
         foreach (['title', 'sub', 'total', 'footer', 'theme', 'limit', 'username', 'count', 'blur'] as $k) $opt[$k] = (string)$this->in($k, '');
-        $path = Donate::topImage($sp, $g, $opt, true) ?: fail('Không vẽ được ảnh');
+        $extra = null;
+        if ($this->in('with')) {
+            // Ảnh kèm tin cảm ơn đang xem trước: theo cài đặt đã lưu, tính luôn lượt chưa duyệt
+            [$d, $add] = Donate::previewDonation($sp, ['id' => $this->in('with') === 'sample' ? 0 : $this->int('with'), 'usdt' => $this->in('usdt', ''), 'vnd' => $this->in('vnd', ''), 'method' => $this->in('method', '')]);
+            $extra = $add ? $d : null;
+            $opt = null;
+            if (!$g && $d['group_id']) $g = Repo::group((int)$d['group_id']);
+        }
+        $path = Donate::topImage($sp, $g, $opt, true, $extra) ?: fail('Không vẽ được ảnh');
         header('Content-Type: image/png');
         header('Cache-Control: no-store');
         readfile($path);

@@ -217,9 +217,10 @@ class Donate
     }
 
     /** Top người ủng hộ (cộng dồn theo tài khoản web, hoặc theo tên) */
-    public static function top(int $sp, int $limit = 10): array
+    public static function top(int $sp, int $limit = 10, ?array $extra = null): array
     {
         $rows = DB::all("SELECT * FROM donations WHERE space_id = ? AND status = 'paid' ORDER BY id", [$sp]);
+        if ($extra) $rows[] = $extra;
         $agg = [];
         foreach ($rows as $r) {
             $name = self::displayName($r);
@@ -242,10 +243,10 @@ class Donate
             DB::all("SELECT d.*, g.title AS group_title FROM donations d LEFT JOIN tg_groups g ON g.id = d.group_id WHERE d.space_id = ? AND d.status = 'paid' ORDER BY d.paid_at DESC, d.id DESC LIMIT " . (int)$limit, [$sp]));
     }
 
-    public static function stats(int $sp): array
+    public static function stats(int $sp, ?array $extra = null): array
     {
-        return ['total' => (int)DB::val("SELECT COALESCE(SUM(paid_amount),0) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp]),
-            'count' => (int)DB::val("SELECT COUNT(*) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp])];
+        return ['total' => (int)DB::val("SELECT COALESCE(SUM(paid_amount),0) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp]) + ($extra ? (int)$extra['paid_amount'] : 0),
+            'count' => (int)DB::val("SELECT COUNT(*) FROM donations WHERE space_id = ? AND status = 'paid'", [$sp]) + ($extra ? 1 : 0)];
     }
 
     // ================= Ảnh bảng top (gửi kèm lời cảm ơn và /ungho) =================
@@ -314,12 +315,12 @@ class Donate
      * Vẽ ảnh PNG bảng top ủng hộ → đường dẫn tệp tạm (null nếu máy chủ thiếu GD / chưa có ai ủng hộ).
      * $opt: cài đặt ảnh (null = theo cài đặt đã lưu); $sample: chưa có ai ủng hộ thì vẽ dữ liệu mẫu (xem trước).
      */
-    public static function topImage(int $sp, ?array $group = null, ?array $opt = null, bool $sample = false): ?string
+    public static function topImage(int $sp, ?array $group = null, ?array $opt = null, bool $sample = false, ?array $extra = null): ?string
     {
         if (!self::canImage()) return null;
         $o = $opt ? self::imgConfig($opt) : self::config($sp)['img'];
-        $top = self::top($sp, $o['limit']);
-        $st = self::stats($sp);
+        $top = self::top($sp, $o['limit'], $extra);
+        $st = self::stats($sp, $extra);
         if (!$top && $sample) {
             $names = [['Nguyễn Minh Anh', 'minhanh'], ['Trần Quốc Huy', 'quochuy'], ['Lê Thảo Vy', ''], ['Phạm Gia Bảo', 'giabao'], ['Ẩn danh', ''], ['Hoàng Long', 'hlong'], ['Đỗ Mai', 'domai'], ['Vũ Khánh', ''], ['Bùi Ngọc', 'bngoc'], ['Đặng Tú', 'dtu']];
             for ($i = 0; $i < $o['limit']; $i++) {
@@ -415,11 +416,11 @@ class Donate
     }
 
     /** Dòng top cho tin nhắn Telegram */
-    public static function topText(int $sp, int $limit): string
+    public static function topText(int $sp, int $limit, ?array $extra = null): string
     {
         $medal = ['🥇', '🥈', '🥉'];
         $lines = [];
-        foreach (self::maskRows(self::top($sp, $limit), $sp) as $i => $t) $lines[] = ($medal[$i] ?? ($i + 1) . '.') . ' ' . str_replace(['<b>', '</b>'], '', self::tgWho($t['name'], $t['username'])) . ' — <b>' . Wallet::money($t['total']) . '</b>';
+        foreach (self::maskRows(self::top($sp, $limit, $extra), $sp) as $i => $t) $lines[] = ($medal[$i] ?? ($i + 1) . '.') . ' ' . str_replace(['<b>', '</b>'], '', self::tgWho($t['name'], $t['username'])) . ' — <b>' . Wallet::money($t['total']) . '</b>';
         return $lines ? implode("\n", $lines) : 'Chưa có ai ủng hộ';
     }
 
@@ -880,20 +881,62 @@ class Donate
             ['reply_markup' => ['inline_keyboard' => array_chunk($btn, 3)]]);
     }
 
+    /**
+     * Dựng tin cảm ơn (dùng khi gửi thật và khi xem trước trên web).
+     * $extra: lượt chưa ghi nhận (xem trước trước khi duyệt) → tính luôn vào tổng / top.
+     * @return array{text: string, caption: string, dm: string}
+     */
+    public static function thanks(array $d, ?string $template = null, ?array $extra = null): array
+    {
+        $sp = (int)$d['space_id'];
+        $c = self::config($sp);
+        $tpl = $template ?? $c['message'];
+        [$who] = self::maskRows([['name' => self::displayName($d), 'username' => self::uname($d)]], $sp);
+        $vars = [
+            '{name}' => self::tgWho($who['name'], $who['username']), '{username}' => $who['username'] ? '@' . tg_esc($who['username']) : '', '{amount}' => self::amountLabel($d),
+            '{message}' => $d['message'] !== '' && $d['message'] !== null ? '💬 <i>' . tg_esc($d['message']) . "</i>\n" : '',
+            '{total}' => Wallet::money(self::stats($sp, $extra)['total']), '{time}' => date('H:i d/m/Y'),
+        ];
+        return [
+            'text' => strtr($tpl, $vars + ['{top}' => self::topText($sp, $c['top'], $extra)]),
+            'caption' => strtr($tpl, $vars + ['{top}' => self::topText($sp, 3, $extra)]), // kèm ảnh: ảnh đã có đủ top, chú thích chỉ top 3
+            'dm' => '💝 Cảm ơn bạn đã ủng hộ <b>' . self::amountLabel($d) . '</b>!',
+        ];
+    }
+
+    /**
+     * Lượt ủng hộ để xem trước: lượt đang chờ duyệt (id, có thể sửa số USDT / số tiền) hoặc lượt mẫu (bank / usdt).
+     * @return array [bản ghi giả lập đã nhận tiền, có cần cộng vào tổng / top không]
+     */
+    public static function previewDonation(int $sp, array $in): array
+    {
+        if (!empty($in['id'])) {
+            $d = DB::get('SELECT * FROM donations WHERE id = ? AND space_id = ?', [(int)$in['id'], $sp]) ?: throw new HttpError('Không tìm thấy lượt ủng hộ', 404);
+            $pendingRow = $d['status'] !== 'paid';
+            if (($d['method'] ?? 'bank') === 'usdt' && isset($in['usdt']) && $in['usdt'] !== '') $d['usdt'] = (string)(self::parseUsdt($in['usdt']) ?: $d['usdt']);
+            $vnd = isset($in['vnd']) && $in['vnd'] !== '' ? (int)preg_replace('/\D/', '', (string)$in['vnd']) : 0;
+            if ($vnd > 0) $d['amount'] = $vnd;
+            elseif (($d['method'] ?? 'bank') === 'usdt') $d['amount'] = (int)round((float)$d['usdt'] * self::usdtConfig($sp)['rate']);
+            $d['paid_amount'] = $d['status'] === 'paid' ? (int)$d['paid_amount'] : (int)$d['amount'];
+            $d['status'] = 'paid';
+            return [$d, $pendingRow];
+        }
+        $usdt = ($in['method'] ?? '') === 'usdt';
+        $uc = self::usdtConfig($sp);
+        $amt = $usdt ? (int)round(10 * $uc['rate']) : 100000;
+        $groups = self::config($sp)['groups'];
+        return [['id' => 0, 'space_id' => $sp, 'group_id' => $groups[0] ?? null, 'user_id' => null, 'name' => 'Minh Anh', 'username' => 'minhanh_demo', 'anon' => 0,
+            'message' => 'Chúc nhóm ngày càng phát triển', 'amount' => $amt, 'paid_amount' => $amt, 'status' => 'paid', 'method' => $usdt ? 'usdt' : 'bank',
+            'usdt' => $usdt ? '10' : null, 'network' => $usdt ? ($uc['wallets'][0]['network'] ?? 'TRC20') : null], true];
+    }
+
     /** Gửi lời cảm ơn vào nhóm (nhóm người ủng hộ chọn, không chọn thì các nhóm admin đã chọn) */
     public static function announce(array $d): void
     {
         $sp = (int)$d['space_id'];
         $c = self::config($sp);
         $targets = $d['group_id'] ? [(int)$d['group_id']] : $c['groups'];
-        [$who] = self::maskRows([['name' => self::displayName($d), 'username' => self::uname($d)]], $sp);
-        $vars = [
-            '{name}' => self::tgWho($who['name'], $who['username']), '{username}' => $who['username'] ? '@' . tg_esc($who['username']) : '', '{amount}' => self::amountLabel($d),
-            '{message}' => $d['message'] !== '' && $d['message'] !== null ? '💬 <i>' . tg_esc($d['message']) . "</i>\n" : '',
-            '{total}' => Wallet::money(self::stats($sp)['total']), '{time}' => date('H:i d/m/Y'),
-        ];
-        $text = strtr($c['message'], $vars + ['{top}' => self::topText($sp, $c['top'])]);
-        $caption = strtr($c['message'], $vars + ['{top}' => self::topText($sp, 3)]); // kèm ảnh: ảnh đã có đủ top, chú thích chỉ top 3
+        ['text' => $text, 'caption' => $caption] = self::thanks($d);
         foreach ($targets as $gid) {
             $g = Repo::group($gid);
             if (!$g || !$g['active']) continue;
@@ -903,7 +946,7 @@ class Donate
         // Nhắn riêng cảm ơn người ủng hộ (nếu tài khoản web đã liên kết Telegram)
         $tg = $d['tg_user_id'] ?? null ?: ($d['user_id'] ? DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']]) : null);
         if ($tg && ($api = Space::api($sp))) {
-            $api->trySend($tg, '💝 Cảm ơn bạn đã ủng hộ <b>' . self::amountLabel($d) . '</b>!');
+            $api->trySend($tg, self::thanks($d)['dm']);
         }
     }
 
