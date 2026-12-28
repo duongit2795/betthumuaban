@@ -132,6 +132,10 @@ class Api
             'donate' => 'donateView',
             'donate/create' => 'donateCreate',
             'donate/check' => 'donateCheck',
+            'donate/sent' => 'donateSent',
+            'donate/qr' => 'donateQr',
+            'donate/approve' => 'donateApprove',
+            'donate/reject' => 'donateReject',
             'donate/admin' => 'donateAdmin',
             'donate/preview' => 'donatePreview',
             'donate/add' => 'donateAdd',
@@ -243,7 +247,7 @@ class Api
         $writeRoutes = ['install', 'auth/login', 'auth/register', 'auth/logout', 'me/update', 'me/link-code', 'me/unlink'];
         if (!isset($map[$route])) fail('Không tìm thấy API', 404);
         $fn = $map[$route];
-        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'features/calc', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file', 'donate/admin', 'donate/preview'], true);
+        $isWrite = in_array($route, $writeRoutes, true) || str_contains($route, '/') && !in_array($route, ['system/check-update', 'chat/poll', 'ads/image', 'me/logs', 'amnesty/search', 'users/tx', 'chat/media', 'features/group', 'features/username', 'features/calc', 'members/search', 'member/profile', 'checkin/config', 'unban/list', 'dm/status', 'escrow/deal', 'escrow/file', 'donate/admin', 'donate/preview', 'donate/qr'], true);
         if ($isWrite && $this->method !== 'POST') fail('Phương thức không hợp lệ', 405);
         json_out(['ok' => true, 'data' => $this->$fn()]);
     }
@@ -2157,6 +2161,7 @@ class Api
         $u = Auth::user();
         return [
             'sp' => $sp, 'site' => Space::title($sp), 'enabled' => $c['enabled'], 'min' => $c['min'], 'title' => $c['title'], 'button' => $c['button'],
+            'bank' => $c['bank'], 'usdt' => $c['usdt']['ready'] ? ['wallets' => array_map(fn($w) => ['network' => $w['network'], 'label' => $w['label']], $c['usdt']['wallets']), 'min' => $c['usdt']['min'], 'rate' => $c['usdt']['rate'], 'presets' => $c['usdt']['presets']] : null,
             'groups' => $c['enabled'] ? Donate::groups($sp) : [], 'group_id' => $g ? (int)$g['id'] : null,
             'stats' => Donate::stats($sp), 'top' => Donate::maskRows(Donate::top($sp, 10), $sp), 'recent' => Donate::maskRows(Donate::recent($sp, 10), $sp),
             'me' => $u ? ($u['display_name'] ?: $u['username']) : '',
@@ -2179,12 +2184,52 @@ class Api
         return Donate::check((string)$this->in('token', ''));
     }
 
+    /** Người ủng hộ USDT báo đã chuyển (kèm mã giao dịch) → chờ admin duyệt */
+    private function donateSent(): array
+    {
+        $d = Donate::byToken((string)$this->in('token', '')) ?: fail('Không tìm thấy lượt ủng hộ', 404);
+        $key = 'dnsent_' . $d['id'];
+        if (now() - (int)($_SESSION[$key] ?? 0) < 5) fail('Vui lòng đợi vài giây', 429);
+        $_SESSION[$key] = now();
+        return Donate::view(Donate::usdtSent($d, (string)$this->in('txhash', '')));
+    }
+
+    /** Ảnh QR địa chỉ ví USDT của 1 lượt ủng hộ */
+    private function donateQr(): array
+    {
+        $d = Donate::byToken((string)$this->in('token', '')) ?: fail('Không tìm thấy', 404);
+        $v = Donate::view($d);
+        if (($v['method'] ?? '') !== 'usdt' || !$v['address']) fail('Không có ví', 404);
+        $path = QrCode::addressPng($v['address'], 'USDT · ' . $v['network_label'], $v['usdt_label']) ?: fail('Máy chủ không vẽ được ảnh QR');
+        header('Content-Type: image/png');
+        header('Cache-Control: private, max-age=3600');
+        readfile($path);
+        @unlink($path);
+        exit;
+    }
+
+    private function donateApprove(): array
+    {
+        [$u, $sp] = $this->spAdmin();
+        $d = Donate::approve($sp, $this->int('id'), ['usdt' => $this->in('usdt', ''), 'vnd' => $this->in('vnd', ''), 'announce' => (bool)$this->in('announce', true)], $u['username']);
+        return ['id' => (int)$d['id'], 'amount' => Donate::amountLabel($d)];
+    }
+
+    private function donateReject(): array
+    {
+        [$u, $sp] = $this->spAdmin();
+        Donate::reject($sp, $this->int('id'), (string)$this->in('note', ''), $u['username']);
+        return ['ok' => true];
+    }
+
     /** Admin: danh sách ủng hộ + cài đặt */
     private function donateAdmin(): array
     {
         [$u, $sp] = $this->spAdmin();
         return ['config' => Donate::config($sp) + ['default_message' => Donate::DEFAULT_MESSAGE, 'default_button' => Donate::DEFAULT_BUTTON, 'link' => Donate::link(null, $sp),
-                'img_default' => Donate::IMG_DEFAULT, 'img_themes' => Donate::imgThemes(), 'can_image' => Donate::canImage()],
+                'img_default' => Donate::IMG_DEFAULT, 'img_themes' => Donate::imgThemes(), 'can_image' => Donate::canImage(),
+                'networks' => array_map(fn($k, $n) => ['id' => $k, 'name' => $n[0]], array_keys(Donate::NETWORKS), Donate::NETWORKS), 'reviewer_tg' => count(Donate::reviewerIds($sp))],
+            'review' => Donate::reviewList($sp),
             'all_groups' => array_map(fn($g) => ['id' => (int)$g['id'], 'title' => $g['title']], DB::all('SELECT g.id, g.title FROM tg_groups g WHERE g.active = 1 AND ' . Space::groupsSql($sp, 'g') . ' ORDER BY g.title')),
             'stats' => Donate::stats($sp), 'recent' => Donate::recent($sp, 30), 'top' => Donate::top($sp, 10)];
     }
