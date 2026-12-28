@@ -13,14 +13,30 @@ class Donate
     const TTL = 172800; // 2 ngày
     const DEFAULT_MESSAGE = "💝 <b>CẢM ƠN ỦNG HỘ</b>\n🙏 {name} vừa ủng hộ <b>{amount}</b>\n{message}\n🏆 <b>Top ủng hộ</b>\n{top}";
     const DEFAULT_BUTTON = '💝 Ủng hộ Domino';
+    /** Mạng USDT: [tên, mẫu địa chỉ ví, link tra cứu giao dịch] */
+    const NETWORKS = [
+        'TRC20' => ['Tron (TRC20)', '/^T[1-9A-HJ-NP-Za-km-z]{33}$/', 'https://tronscan.org/#/transaction/'],
+        'BEP20' => ['BNB Smart Chain (BEP20)', '/^0x[0-9a-fA-F]{40}$/', 'https://bscscan.com/tx/'],
+        'ERC20' => ['Ethereum (ERC20)', '/^0x[0-9a-fA-F]{40}$/', 'https://etherscan.io/tx/'],
+        'POLYGON' => ['Polygon', '/^0x[0-9a-fA-F]{40}$/', 'https://polygonscan.com/tx/'],
+        'ARB' => ['Arbitrum One', '/^0x[0-9a-fA-F]{40}$/', 'https://arbiscan.io/tx/'],
+        'SOL' => ['Solana (SPL)', '/^[1-9A-HJ-NP-Za-km-z]{32,44}$/', 'https://solscan.io/tx/'],
+        'TON' => ['TON', '/^(?:[A-Za-z0-9_-]{48}|-?\d:[0-9a-fA-F]{64})$/', 'https://tonviewer.com/transaction/'],
+    ];
+    const USDT_PRESETS = [5, 10, 20, 50, 100];
+    const STATUS = ['pending' => 'Chờ chuyển', 'review' => 'Chờ duyệt', 'paid' => 'Đã nhận', 'rejected' => 'Từ chối'];
 
     public static function config(int $sp = 0): array
     {
         $g = fn($k, $d) => Space::get($k, $sp, $d);
         $w = Wallet::config($sp);
+        $usdt = self::usdtConfig($sp);
         return [
-            'enabled' => $g('donate_enabled', '0') === '1' && $w['account_no'] !== '',
+            // Bật khi có tài khoản ngân hàng hoặc ví USDT
+            'enabled' => $g('donate_enabled', '0') === '1' && ($w['account_no'] !== '' || $usdt['ready']),
             'enabled_raw' => $g('donate_enabled', '0') === '1',
+            'bank' => $w['account_no'] !== '',
+            'usdt' => $usdt,
             'min' => max(1000, (int)$g('donate_min', '10000')),
             'button' => (string)($g('donate_button', '') ?: self::DEFAULT_BUTTON),
             'message' => (string)($g('donate_message', '') ?: self::DEFAULT_MESSAGE),
@@ -38,8 +54,59 @@ class Donate
         ];
     }
 
+    /** Ví USDT nhận ủng hộ (admin duyệt tay) */
+    public static function usdtConfig(int $sp = 0): array
+    {
+        $g = fn($k, $d) => Space::get($k, $sp, $d);
+        $wallets = [];
+        foreach (json_decode((string)$g('donate_usdt_wallets', '[]'), true) ?: [] as $w) {
+            if (isset(self::NETWORKS[$w['network'] ?? '']) && !empty($w['address'])) $wallets[] = ['network' => $w['network'], 'label' => self::NETWORKS[$w['network']][0], 'address' => (string)$w['address']];
+        }
+        $enabled = $g('donate_usdt_enabled', '0') === '1';
+        return [
+            'enabled' => $enabled, 'ready' => $enabled && (bool)$wallets, 'wallets' => $wallets,
+            'rate' => max(1000, (int)$g('donate_usdt_rate', '25500')),      // 1 USDT = ? đ (tính vào tổng / top)
+            'min' => max(0.1, (float)$g('donate_usdt_min', '1')),
+            'presets' => self::USDT_PRESETS,
+        ];
+    }
+
+    public static function usdtFmt($v): string
+    {
+        $v = round((float)$v, 2);
+        return rtrim(rtrim(number_format($v, 2, ',', '.'), '0'), ',') . ' USDT';
+    }
+
+    private static function parseUsdt($v): float
+    {
+        $v = trim(str_replace(' ', '', (string)$v));
+        if (preg_match('/^\d+,\d{1,6}$/', $v)) $v = str_replace(',', '.', $v);
+        $v = str_replace(',', '', $v);
+        return is_numeric($v) ? round((float)$v, 2) : 0.0;
+    }
+
     public static function saveConfig(array $in, int $sp = 0): array
     {
+        if (isset($in['usdt']) && is_array($in['usdt'])) {
+            $u = $in['usdt'];
+            // Kiểm tra ví trước, sai thì không lưu gì
+            if (isset($u['wallets']) && is_array($u['wallets'])) {
+                $out = [];
+                foreach (array_slice($u['wallets'], 0, 5) as $w) {
+                    $net = strtoupper(trim((string)($w['network'] ?? '')));
+                    $addr = trim((string)($w['address'] ?? ''));
+                    if ($addr === '') continue;
+                    if (!isset(self::NETWORKS[$net])) throw new HttpError('Mạng USDT không hợp lệ');
+                    if (!preg_match(self::NETWORKS[$net][1], $addr)) throw new HttpError('Địa chỉ ví ' . self::NETWORKS[$net][0] . ' không hợp lệ: ' . mb_substr($addr, 0, 60));
+                    $out[] = ['network' => $net, 'address' => $addr];
+                }
+                if (!empty($u['enabled']) && !$out) throw new HttpError('Nhập ít nhất 1 địa chỉ ví USDT');
+                Space::set('donate_usdt_wallets', $sp, json_encode($out));
+            }
+            if (array_key_exists('enabled', $u)) Space::set('donate_usdt_enabled', $sp, !empty($u['enabled']) ? '1' : '0');
+            if (isset($u['rate'])) Space::set('donate_usdt_rate', $sp, (string)max(1000, min(1000000, (int)preg_replace('/\D/', '', (string)$u['rate']))));
+            if (isset($u['min'])) Space::set('donate_usdt_min', $sp, (string)max(0.1, min(100000, self::parseUsdt($u['min']) ?: 1)));
+        }
         if (array_key_exists('enabled', $in)) Space::set('donate_enabled', $sp, !empty($in['enabled']) ? '1' : '0');
         if (array_key_exists('image', $in)) Space::set('donate_image', $sp, !empty($in['image']) ? '1' : '0');
         if (isset($in['min'])) Space::set('donate_min', $sp, (string)max(1000, min(100000000, (int)$in['min'])));
@@ -171,7 +238,7 @@ class Donate
     public static function recent(int $sp, int $limit = 10): array
     {
         return array_map(fn($r) => ['id' => (int)$r['id'], 'manual' => str_starts_with((string)$r['bank_txid'], 'manual:'), 'name' => self::displayName($r), 'username' => self::uname($r), 'amount' => (int)$r['paid_amount'], 'message' => (string)$r['message'], 'paid_at' => (int)$r['paid_at'],
-            'group' => $r['group_title'] ?? null],
+            'group' => $r['group_title'] ?? null, 'usdt_label' => ($r['method'] ?? 'bank') === 'usdt' && $r['usdt'] !== null ? self::usdtFmt($r['usdt']) : null],
             DB::all("SELECT d.*, g.title AS group_title FROM donations d LEFT JOIN tg_groups g ON g.id = d.group_id WHERE d.space_id = ? AND d.status = 'paid' ORDER BY d.paid_at DESC, d.id DESC LIMIT " . (int)$limit, [$sp]));
     }
 
@@ -393,14 +460,31 @@ class Donate
         $c = self::config($sp);
         $chat = $msg['chat']['id'];
         if (!$c['enabled']) { $api->trySend($chat, '💝 Tính năng ủng hộ chưa được bật.'); return; }
+        $gidv = $g ? (int)$g['id'] : 0;
+        // /ungho tx ID MÃ: gửi mã giao dịch USDT cho lượt đã tạo
+        if (preg_match('/^tx\s+(\d+)\s+(\S+)/i', trim($arg), $mt)) {
+            $d = DB::get('SELECT * FROM donations WHERE id = ?', [(int)$mt[1]]);
+            if (!$d || (string)$d['tg_user_id'] !== (string)$msg['from']['id']) { $api->trySend($chat, '❌ Không tìm thấy lượt ủng hộ #' . (int)$mt[1]); return; }
+            try { $d = self::usdtSent($d, $mt[2]); } catch (HttpError $e) { $api->trySend($chat, '❌ ' . tg_esc($e->getMessage())); return; }
+            $api->trySend($chat, $d['status'] === 'review' ? '✅ Đã gửi mã giao dịch cho admin. Admin duyệt xong bot sẽ gửi lời cảm ơn vào nhóm.' : 'Lượt ủng hộ này đã được xử lý: ' . (self::STATUS[$d['status']] ?? $d['status']) . '.');
+            return;
+        }
+        if (preg_match('/^usdt\b\s*([\d.,]*)/i', trim($arg), $mu)) {
+            if (!$c['usdt']['ready']) { $api->trySend($chat, '💵 Chưa bật ủng hộ bằng USDT.'); return; }
+            if ($mu[1] !== '') self::botUsdt($api, $bot, $msg['from'], $chat, $gidv, self::parseUsdt($mu[1]));
+            else self::usdtMenu($api, $chat, $gidv, $sp);
+            return;
+        }
         $amount = (int)preg_replace('/\D/', '', $arg);
-        if ($amount > 0) { self::botCreate($api, $bot, $msg['from'], $chat, $g ? (int)$g['id'] : 0, $amount); return; }
+        if ($amount > 0 && $c['bank']) { self::botCreate($api, $bot, $msg['from'], $chat, $gidv, $amount); return; }
         $s = self::stats($sp);
         $t = "💝 <b>ỦNG HỘ" . ($g ? ' · ' . tg_esc($g['title']) : '') . "</b>" . ($c['title'] !== '' ? "\n" . tg_esc($c['title']) : '')
             . "\n\n💰 Tổng đã nhận: <b>" . Wallet::money($s['total']) . "</b> · {$s['count']} lượt\n\n🏆 <b>Top ủng hộ</b>\n" . self::topText($sp, $c['top'])
-            . "\n\n👇 Chọn số tiền muốn ủng hộ, hoặc gõ <code>/" . Commands::name('donate') . " 30000</code> (tối thiểu " . Wallet::money($c['min']) . ')';
-        $btn = array_map(fn($a) => ['text' => Wallet::money($a), 'callback_data' => 'dn:a:' . ($g ? (int)$g['id'] : 0) . ':' . $a], array_values(array_filter(self::PRESETS, fn($a) => $a >= $c['min'])));
-        $api->trySend($chat, $t, ['reply_markup' => ['inline_keyboard' => array_chunk($btn, 3)]]);
+            . ($c['bank'] ? "\n\n👇 Chọn số tiền muốn ủng hộ, hoặc gõ <code>/" . Commands::name('donate') . " 30000</code> (tối thiểu " . Wallet::money($c['min']) . ')' : "\n\n👇 Bấm nút bên dưới để ủng hộ");
+        $btn = $c['bank'] ? array_map(fn($a) => ['text' => Wallet::money($a), 'callback_data' => 'dn:a:' . $gidv . ':' . $a], array_values(array_filter(self::PRESETS, fn($a) => $a >= $c['min']))) : [];
+        $rows = array_chunk($btn, 3);
+        if ($c['usdt']['ready']) $rows[] = [['text' => '💵 Ủng hộ bằng USDT', 'callback_data' => 'dn:u:' . $gidv]];
+        $api->trySend($chat, $t, ['reply_markup' => ['inline_keyboard' => $rows]]);
     }
 
     /** Tạo lượt ủng hộ từ Telegram → gửi QR chuyển khoản + nút "Tôi đã chuyển tiền" */
@@ -430,9 +514,59 @@ class Donate
     /** Nút trong chat riêng: dn:a:NHÓM:SỐTIỀN (chọn số tiền), dn:c:ID (tôi đã chuyển tiền) */
     public static function onCallback(Telegram $api, array $bot, array $cb): bool
     {
-        if (!preg_match('/^dn:(a|c):(\d+)(?::(\d+))?$/', (string)($cb['data'] ?? ''), $m)) return false;
+        if (!preg_match('/^dn:(a|c|u|ua|un|us|ok|no):(\d+)(?::([\w.]+))?$/', (string)($cb['data'] ?? ''), $m)) return false;
         $answer = fn(string $t, bool $alert = false) => $api->tryCall('answerCallbackQuery', ['callback_query_id' => $cb['id'], 'text' => $t, 'show_alert' => $alert]);
         $chat = $cb['message']['chat']['id'] ?? $cb['from']['id'];
+        $clearKb = function () use ($api, $cb, $chat) {
+            if (isset($cb['message']['message_id'])) $api->tryCall('editMessageReplyMarkup', ['chat_id' => $chat, 'message_id' => $cb['message']['message_id'], 'reply_markup' => ['inline_keyboard' => []]]);
+        };
+        if ($m[1] === 'u') {
+            [$sp] = self::botTarget($bot, (int)$m[2]);
+            if (!self::usdtConfig($sp)['ready']) { $answer('Chưa bật ủng hộ bằng USDT', true); return true; }
+            $answer('');
+            self::usdtMenu($api, $chat, (int)$m[2], $sp);
+            return true;
+        }
+        if ($m[1] === 'ua' || $m[1] === 'un') {
+            // ua:NHÓM:SỐ → nhiều mạng thì hỏi mạng (un:NHÓM:SỐ_MẠNG)
+            [$sp] = self::botTarget($bot, (int)$m[2]);
+            $uc = self::usdtConfig($sp);
+            if (!$uc['ready']) { $answer('Chưa bật ủng hộ bằng USDT', true); return true; }
+            if ($m[1] === 'ua' && count($uc['wallets']) > 1) {
+                $answer('');
+                $api->trySend($chat, '🌐 Chọn mạng chuyển <b>' . self::usdtFmt($m[3] ?? 0) . '</b>:', ['reply_markup' => ['inline_keyboard' => array_map(fn($w) => [['text' => $w['label'], 'callback_data' => 'dn:un:' . (int)$m[2] . ':' . ($m[3] ?? '0') . '_' . $w['network']]], $uc['wallets'])]]);
+                return true;
+            }
+            [$amt, $net] = array_pad(explode('_', (string)($m[3] ?? '0'), 2), 2, '');
+            $answer('Đang tạo thông tin ví…');
+            self::botUsdt($api, $bot, $cb['from'], $chat, (int)$m[2], (float)$amt, $net);
+            return true;
+        }
+        if ($m[1] === 'us') {
+            $d = DB::get('SELECT * FROM donations WHERE id = ?', [(int)$m[2]]);
+            if (!$d || (string)$d['tg_user_id'] !== (string)$cb['from']['id']) { $answer('Không tìm thấy lượt ủng hộ', true); return true; }
+            if ($d['status'] === 'paid') { $answer('Admin đã duyệt, cảm ơn bạn!', true); $clearKb(); return true; }
+            if ($d['status'] === 'rejected') { $answer('Lượt ủng hộ này đã bị từ chối', true); return true; }
+            self::usdtSent($d);
+            $answer('Đã báo admin. Admin kiểm tra ví rồi duyệt, bot sẽ gửi lời cảm ơn vào nhóm.', true);
+            $clearKb();
+            $api->trySend($chat, '⏳ Đang chờ admin duyệt lượt ủng hộ <b>#' . $d['id'] . '</b>. Gửi kèm mã giao dịch để duyệt nhanh hơn: <code>/' . Commands::name('donate') . ' tx ' . $d['id'] . ' MÃ_GIAO_DỊCH</code>');
+            return true;
+        }
+        if ($m[1] === 'ok' || $m[1] === 'no') {
+            $d = DB::get('SELECT * FROM donations WHERE id = ?', [(int)$m[2]]);
+            if (!$d) { $answer('Không tìm thấy lượt ủng hộ', true); return true; }
+            $sp = (int)$d['space_id'];
+            if (!in_array((string)$cb['from']['id'], self::reviewerIds($sp), true)) { $answer('Chỉ admin mới duyệt được', true); return true; }
+            $by = (string)(DB::val('SELECT username FROM app_users WHERE tg_user_id = ? ORDER BY id LIMIT 1', [$cb['from']['id']]) ?: 'tg' . $cb['from']['id']);
+            try {
+                $d = $m[1] === 'ok' ? self::approve($sp, (int)$d['id'], [], $by) : self::reject($sp, (int)$d['id'], '', $by);
+            } catch (HttpError $e) { $answer($e->getMessage(), true); $clearKb(); return true; }
+            $answer($m[1] === 'ok' ? 'Đã duyệt, đã gửi lời cảm ơn vào nhóm' : 'Đã từ chối');
+            $clearKb();
+            $api->trySend($chat, ($m[1] === 'ok' ? '✅ Đã duyệt' : '❌ Đã từ chối') . ' lượt ủng hộ #' . $d['id'] . ' — ' . self::amountLabel($d));
+            return true;
+        }
         if ($m[1] === 'a') {
             $answer('Đang tạo mã QR…');
             self::botCreate($api, $bot, $cb['from'], $chat, (int)$m[2], (int)($m[3] ?? 0));
@@ -467,9 +601,23 @@ class Donate
         $c = self::config($sp);
         if (!$c['enabled']) throw new HttpError('Tính năng ủng hộ đang tắt');
         if ($group && !in_array((int)$group['id'], array_column(self::groups($sp), 'id'), true)) $group = null;
-        $amount = (int)preg_replace('/\D/', '', (string)($in['amount'] ?? ''));
-        if ($amount < $c['min']) throw new HttpError('Số tiền ủng hộ tối thiểu ' . Wallet::money($c['min']));
-        if ($amount > 500000000) throw new HttpError('Số tiền quá lớn');
+        $usdt = null; $net = null;
+        if (($in['method'] ?? '') === 'usdt') {
+            // USDT: người ủng hộ tự chuyển vào ví, admin duyệt tay
+            $uc = $c['usdt'];
+            if (!$uc['ready']) throw new HttpError('Chưa bật ủng hộ bằng USDT');
+            $usdt = self::parseUsdt($in['usdt'] ?? ($in['amount'] ?? ''));
+            if ($usdt < $uc['min']) throw new HttpError('Tối thiểu ' . self::usdtFmt($uc['min']));
+            if ($usdt > 1000000) throw new HttpError('Số tiền quá lớn');
+            $net = strtoupper((string)($in['network'] ?? ''));
+            if (!in_array($net, array_column($uc['wallets'], 'network'), true)) $net = $uc['wallets'][0]['network'];
+            $amount = (int)round($usdt * $uc['rate']);
+        } else {
+            if (!$c['bank']) throw new HttpError('Chưa có tài khoản ngân hàng nhận ủng hộ');
+            $amount = (int)preg_replace('/\D/', '', (string)($in['amount'] ?? ''));
+            if ($amount < $c['min']) throw new HttpError('Số tiền ủng hộ tối thiểu ' . Wallet::money($c['min']));
+            if ($amount > 500000000) throw new HttpError('Số tiền quá lớn');
+        }
         $name = trim(mb_substr(strip_tags((string)($in['name'] ?? '')), 0, 40));
         $username = self::cleanUsername((string)($in['username'] ?? '')) ?: self::userUsername($u);
         if ($name === '' && $u) $name = (string)($u['display_name'] ?: $u['username']);
@@ -478,6 +626,7 @@ class Donate
             'user_id' => $u ? (int)$u['id'] : null, 'name' => $name, 'username' => $username !== '' ? $username : null, 'anon' => !empty($in['anon']) ? 1 : 0,
             'message' => trim(mb_substr(strip_tags((string)($in['message'] ?? '')), 0, 200)), 'amount' => $amount,
             'status' => 'pending', 'created_at' => now(), 'expires_at' => now() + self::TTL,
+            'method' => $usdt !== null ? 'usdt' : 'bank', 'usdt' => $usdt !== null ? (string)$usdt : null, 'network' => $net,
         ]);
         return DB::get('SELECT * FROM donations WHERE id = ?', [$id]);
     }
@@ -493,8 +642,20 @@ class Donate
     {
         $w = Wallet::config((int)$d['space_id']);
         $q = http_build_query(array_filter(['amount' => (int)$d['amount'], 'addInfo' => self::code($d), 'accountName' => $w['account_name'] ?: null]));
+        if (($d['method'] ?? 'bank') === 'usdt') {
+            $uc = self::usdtConfig((int)$d['space_id']);
+            $wal = null;
+            foreach ($uc['wallets'] as $x) if ($x['network'] === $d['network']) { $wal = $x; break; }
+            return [
+                'token' => $d['token'], 'method' => 'usdt', 'status' => $d['status'], 'status_label' => self::STATUS[$d['status']] ?? $d['status'],
+                'amount' => (int)$d['amount'], 'paid_amount' => (int)$d['paid_amount'], 'usdt' => (float)$d['usdt'], 'usdt_label' => self::usdtFmt($d['usdt']),
+                'name' => self::displayName($d), 'username' => self::uname($d), 'txhash' => (string)($d['txhash'] ?? ''),
+                'network' => $d['network'], 'network_label' => self::NETWORKS[$d['network']][0] ?? $d['network'], 'address' => $wal['address'] ?? '',
+                'rate' => $uc['rate'], 'note' => (string)($d['review_note'] ?? ''),
+            ];
+        }
         return [
-            'token' => $d['token'], 'status' => $d['status'], 'amount' => (int)$d['amount'], 'paid_amount' => (int)$d['paid_amount'],
+            'token' => $d['token'], 'method' => 'bank', 'status' => $d['status'], 'amount' => (int)$d['amount'], 'paid_amount' => (int)$d['paid_amount'],
             'name' => self::displayName($d), 'username' => self::uname($d), 'content' => self::code($d), 'auto' => $w['enabled'] && $w['has_api'],
             'pay' => ['bank' => Wallet::BANKS[$w['bank']] ?? $w['bank'], 'account_no' => $w['account_no'], 'account_name' => $w['account_name'],
                 'qr' => $w['account_no'] ? 'https://img.vietqr.io/image/' . rawurlencode($w['bank']) . '-' . rawurlencode($w['account_no']) . '-compact2.png?' . $q : null],
@@ -527,7 +688,7 @@ class Donate
     /** Gọi từ Wallet::sync: ghi nhận tiền ủng hộ (đã ghi bank_tx). */
     public static function onPaid(?int $id, int $sp, int $amount, string $txid): array
     {
-        $d = $id ? DB::get('SELECT * FROM donations WHERE id = ? AND space_id = ?', [$id, $sp]) : null;
+        $d = $id ? DB::get("SELECT * FROM donations WHERE id = ? AND space_id = ? AND COALESCE(method, 'bank') <> 'usdt'", [$id, $sp]) : null;
         if ($d && $d['status'] === 'pending'
             && DB::run("UPDATE donations SET status = 'paid', paid_amount = ?, paid_at = ?, bank_txid = ? WHERE id = ? AND status = 'pending'", [$amount, now(), $txid, $d['id']])) {
             $d = DB::get('SELECT * FROM donations WHERE id = ?', [$d['id']]);
@@ -579,6 +740,146 @@ class Donate
         Repo::log($d['group_id'] ? (int)$d['group_id'] : null, $by, 'donate_delete', null, 'Xoá lượt ủng hộ: ' . self::displayName($d) . ' — ' . Wallet::money((int)$d['paid_amount']));
     }
 
+    /** Số tiền hiển thị: "50.000đ" hoặc "10 USDT (≈255.000đ)" */
+    public static function amountLabel(array $d): string
+    {
+        $vnd = Wallet::money((int)($d['paid_amount'] ?: $d['amount']));
+        return ($d['method'] ?? 'bank') === 'usdt' && $d['usdt'] !== null ? self::usdtFmt($d['usdt']) . ' (≈' . $vnd . ')' : $vnd;
+    }
+
+    public static function explorer(?string $network, ?string $hash): ?string
+    {
+        return $hash && isset(self::NETWORKS[$network]) ? self::NETWORKS[$network][2] . rawurlencode($hash) : null;
+    }
+
+    /** Người ủng hộ báo "đã chuyển USDT" (kèm mã giao dịch nếu có) → chờ admin duyệt */
+    public static function usdtSent(array $d, string $txhash = ''): array
+    {
+        if (($d['method'] ?? '') !== 'usdt') throw new HttpError('Không phải lượt ủng hộ USDT');
+        $txhash = trim($txhash);
+        if ($txhash !== '' && !preg_match('/^[0-9A-Za-z_+\/=:-]{16,128}$/', $txhash)) throw new HttpError('Mã giao dịch (TxID / hash) không hợp lệ');
+        if ($d['status'] === 'pending' || ($d['status'] === 'review' && $txhash !== '' && $txhash !== (string)$d['txhash'])) {
+            $first = $d['status'] === 'pending';
+            DB::run("UPDATE donations SET status = 'review', txhash = COALESCE(?, txhash), checked_at = ? WHERE id = ?", [$txhash !== '' ? $txhash : null, now(), $d['id']]);
+            $d = DB::get('SELECT * FROM donations WHERE id = ?', [$d['id']]);
+            if ($first || $txhash !== '') self::notifyAdmins($d);
+        }
+        return $d;
+    }
+
+    /** ID Telegram của người duyệt: admin web (không gian 0) hoặc chủ không gian (khách thuê) */
+    public static function reviewerIds(int $sp): array
+    {
+        $rows = $sp ? DB::all('SELECT tg_user_id FROM app_users WHERE id = ? AND tg_user_id IS NOT NULL', [$sp])
+            : DB::all("SELECT tg_user_id FROM app_users WHERE role = 'admin' AND disabled = 0 AND tg_user_id IS NOT NULL");
+        return array_values(array_unique(array_map(fn($r) => (string)$r['tg_user_id'], $rows)));
+    }
+
+    /** Báo admin có lượt ủng hộ USDT chờ duyệt (nút Duyệt / Từ chối ngay trong Telegram) */
+    public static function notifyAdmins(array $d): void
+    {
+        $sp = (int)$d['space_id'];
+        $api = Space::api($sp);
+        if (!$api) return;
+        $g = $d['group_id'] ? Repo::group((int)$d['group_id']) : null;
+        $link = self::explorer($d['network'], $d['txhash']);
+        $t = "💵 <b>ỦNG HỘ USDT CHỜ DUYỆT</b> #{$d['id']}\n\n👤 " . self::tgWho(self::displayName($d), self::uname($d))
+            . "\n💰 <b>" . self::usdtFmt($d['usdt']) . '</b> · ≈' . Wallet::money((int)$d['amount'])
+            . "\n🌐 Mạng: " . tg_esc(self::NETWORKS[$d['network']][0] ?? $d['network'])
+            . ($d['txhash'] ? "\n🔗 TxID: <code>" . tg_esc($d['txhash']) . '</code>' . ($link ? "\n<a href=\"" . tg_esc($link) . '">Xem giao dịch</a>' : '') : "\n🔗 Chưa nhập mã giao dịch")
+            . ($g ? "\n👥 Nhóm: " . tg_esc($g['title']) : '') . ($d['message'] ? "\n💬 " . tg_esc($d['message']) : '')
+            . "\n\nKiểm tra ví rồi bấm duyệt — bot sẽ gửi lời cảm ơn vào nhóm.";
+        $kb = ['reply_markup' => ['inline_keyboard' => [[['text' => '✅ Duyệt', 'callback_data' => 'dn:ok:' . $d['id']], ['text' => '❌ Từ chối', 'callback_data' => 'dn:no:' . $d['id']]]]], 'link_preview_options' => ['is_disabled' => true]];
+        foreach (self::reviewerIds($sp) as $tg) $api->trySend($tg, $t, $kb);
+    }
+
+    /** Danh sách chờ duyệt (USDT chưa xử lý) cho trang admin */
+    public static function reviewList(int $sp): array
+    {
+        $rows = DB::all("SELECT d.*, g.title AS group_title FROM donations d LEFT JOIN tg_groups g ON g.id = d.group_id WHERE d.space_id = ? AND d.method = 'usdt' AND d.status IN ('pending', 'review') ORDER BY CASE WHEN d.status = 'review' THEN 0 ELSE 1 END, d.id DESC LIMIT 50", [$sp]);
+        return array_map(fn($r) => ['id' => (int)$r['id'], 'status' => $r['status'], 'status_label' => self::STATUS[$r['status']], 'name' => self::displayName($r), 'username' => self::uname($r),
+            'usdt' => (float)$r['usdt'], 'usdt_label' => self::usdtFmt($r['usdt']), 'amount' => (int)$r['amount'], 'network' => $r['network'], 'network_label' => self::NETWORKS[$r['network']][0] ?? $r['network'],
+            'txhash' => (string)$r['txhash'], 'explorer' => self::explorer($r['network'], $r['txhash']), 'message' => (string)$r['message'], 'group' => $r['group_title'], 'created_at' => (int)$r['created_at']], $rows);
+    }
+
+    /** Admin duyệt: ghi nhận (VND để tính tổng / top), gửi lời cảm ơn vào nhóm */
+    public static function approve(int $sp, int $id, array $in, string $by): array
+    {
+        $d = DB::get('SELECT * FROM donations WHERE id = ? AND space_id = ?', [$id, $sp]) ?: throw new HttpError('Không tìm thấy lượt ủng hộ', 404);
+        if (!in_array($d['status'], ['pending', 'review'], true)) throw new HttpError('Lượt ủng hộ đã được xử lý: ' . (self::STATUS[$d['status']] ?? $d['status']));
+        $usdt = isset($in['usdt']) && $in['usdt'] !== '' ? self::parseUsdt($in['usdt']) : (float)$d['usdt'];
+        if ($d['method'] === 'usdt' && $usdt <= 0) throw new HttpError('Số USDT không hợp lệ');
+        $vnd = isset($in['vnd']) && $in['vnd'] !== '' ? (int)preg_replace('/\D/', '', (string)$in['vnd'])
+            : ($d['method'] === 'usdt' ? (int)round($usdt * self::usdtConfig($sp)['rate']) : (int)$d['amount']);
+        if ($vnd < 1) throw new HttpError('Số tiền quy đổi không hợp lệ');
+        if (!DB::run("UPDATE donations SET status = 'paid', usdt = ?, amount = ?, paid_amount = ?, paid_at = ?, bank_txid = ? WHERE id = ? AND status IN ('pending', 'review')",
+            [$d['method'] === 'usdt' ? (string)$usdt : $d['usdt'], $vnd, $vnd, now(), mb_substr('approve:' . $by, 0, 64), $id])) throw new HttpError('Lượt ủng hộ vừa được xử lý');
+        $d = DB::get('SELECT * FROM donations WHERE id = ?', [$id]);
+        Repo::log($d['group_id'] ? (int)$d['group_id'] : null, $by, 'donate_approve', null, 'Duyệt ủng hộ: ' . self::displayName($d) . ' — ' . self::amountLabel($d));
+        if (!array_key_exists('announce', $in) || !empty($in['announce'])) self::announce($d);
+        return $d;
+    }
+
+    /** Admin từ chối (không nhận được tiền) → báo người ủng hộ */
+    public static function reject(int $sp, int $id, string $note, string $by): array
+    {
+        $d = DB::get('SELECT * FROM donations WHERE id = ? AND space_id = ?', [$id, $sp]) ?: throw new HttpError('Không tìm thấy lượt ủng hộ', 404);
+        if (!in_array($d['status'], ['pending', 'review'], true)) throw new HttpError('Lượt ủng hộ đã được xử lý: ' . (self::STATUS[$d['status']] ?? $d['status']));
+        $note = trim(mb_substr(strip_tags($note), 0, 200));
+        DB::run("UPDATE donations SET status = 'rejected', review_note = ? WHERE id = ?", [$note, $id]);
+        $d = DB::get('SELECT * FROM donations WHERE id = ?', [$id]);
+        Repo::log($d['group_id'] ? (int)$d['group_id'] : null, $by, 'donate_reject', null, 'Từ chối ủng hộ: ' . self::displayName($d) . ' — ' . self::amountLabel($d) . ($note !== '' ? ' · ' . $note : ''));
+        $tg = $d['tg_user_id'] ?: ($d['user_id'] ? DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']]) : null);
+        if ($tg && ($api = Space::api($sp))) $api->trySend($tg, '❌ Lượt ủng hộ <b>' . self::amountLabel($d) . '</b> chưa được xác nhận (admin chưa thấy tiền về ví).' . ($note !== '' ? "\n📝 " . tg_esc($note) : '') . "\nNếu bạn đã chuyển, hãy liên hệ admin kèm mã giao dịch.");
+        return $d;
+    }
+
+    /** Gửi thông tin ví USDT qua Telegram: ảnh QR địa chỉ ví + nút "Tôi đã chuyển USDT" */
+    public static function sendUsdt(Telegram $api, $chat, array $d): void
+    {
+        $v = self::view($d);
+        $cap = "💵 <b>Ủng hộ " . self::usdtFmt($v['usdt']) . "</b> (≈" . Wallet::money($v['amount']) . ")\n\n🌐 Mạng: <b>" . tg_esc($v['network_label']) . "</b>\n🏦 Địa chỉ ví:\n<code>" . tg_esc($v['address']) . '</code>'
+            . "\n💰 Số lượng: <code>" . rtrim(rtrim(number_format($v['usdt'], 2, '.', ''), '0'), '.') . '</code> USDT'
+            . "\n\n⚠️ Chỉ gửi <b>USDT</b> qua mạng <b>" . tg_esc($v['network_label']) . "</b>, gửi sai mạng sẽ mất tiền."
+            . "\nChuyển xong bấm nút bên dưới, có thể gửi kèm mã giao dịch: <code>/" . Commands::name('donate') . ' tx ' . $d['id'] . " MÃ_GIAO_DỊCH</code>. Admin kiểm tra rồi duyệt.";
+        $kb = ['reply_markup' => ['inline_keyboard' => [[['text' => '✅ Tôi đã chuyển USDT', 'callback_data' => 'dn:us:' . $d['id']]]]]];
+        $img = null;
+        try {
+            $img = QrCode::addressPng($v['address'], 'USDT · ' . $v['network_label'], self::usdtFmt($v['usdt']));
+            if ($img) { $api->callMultipart('sendPhoto', ['chat_id' => $chat, 'caption' => $cap, 'parse_mode' => 'HTML'] + $kb, ['photo' => $img]); @unlink($img); return; }
+        } catch (Throwable $e) {
+            error_log('Donate::sendUsdt: ' . $e->getMessage());
+        }
+        if ($img) @unlink($img);
+        $api->trySend($chat, $cap, $kb);
+    }
+
+    /** Tạo lượt ủng hộ USDT từ Telegram */
+    public static function botUsdt(Telegram $api, array $bot, array $from, $chat, int $gid, float $usdt, string $network = ''): void
+    {
+        [$sp, $g] = self::botTarget($bot, $gid);
+        $u = DB::get('SELECT * FROM app_users WHERE tg_user_id = ?', [$from['id']]);
+        try {
+            $d = self::create($u ?: null, ['method' => 'usdt', 'usdt' => $usdt, 'network' => $network, 'sp' => $sp, 'group_id' => $g ? (int)$g['id'] : 0,
+                'name' => trim(($from['first_name'] ?? '') . ' ' . ($from['last_name'] ?? '')), 'username' => $from['username'] ?? '']);
+        } catch (HttpError $e) {
+            $api->trySend($chat, '❌ ' . tg_esc($e->getMessage()));
+            return;
+        }
+        DB::run('UPDATE donations SET tg_user_id = ? WHERE id = ?', [$from['id'], $d['id']]);
+        self::sendUsdt($api, $chat, DB::get('SELECT * FROM donations WHERE id = ?', [$d['id']]));
+    }
+
+    /** Chọn số USDT trong chat riêng */
+    private static function usdtMenu(Telegram $api, $chat, int $gid, int $sp): void
+    {
+        $uc = self::usdtConfig($sp);
+        $nets = count($uc['wallets']) > 1 ? "\n🌐 Mạng: " . implode(', ', array_map(fn($w) => tg_esc($w['label']), $uc['wallets'])) . ' (chọn mạng sau khi chọn số tiền)' : "\n🌐 Mạng: " . tg_esc($uc['wallets'][0]['label']);
+        $btn = array_map(fn($a) => ['text' => $a . ' USDT', 'callback_data' => 'dn:ua:' . $gid . ':' . $a], array_values(array_filter($uc['presets'], fn($a) => $a >= $uc['min'])));
+        $api->trySend($chat, "💵 <b>Ủng hộ bằng USDT</b>$nets\n💱 Quy đổi: 1 USDT ≈ " . Wallet::money($uc['rate']) . "\n\n👇 Chọn số USDT, hoặc gõ <code>/" . Commands::name('donate') . ' usdt 15</code> (tối thiểu ' . self::usdtFmt($uc['min']) . ')',
+            ['reply_markup' => ['inline_keyboard' => array_chunk($btn, 3)]]);
+    }
+
     /** Gửi lời cảm ơn vào nhóm (nhóm người ủng hộ chọn, không chọn thì các nhóm admin đã chọn) */
     public static function announce(array $d): void
     {
@@ -587,7 +888,7 @@ class Donate
         $targets = $d['group_id'] ? [(int)$d['group_id']] : $c['groups'];
         [$who] = self::maskRows([['name' => self::displayName($d), 'username' => self::uname($d)]], $sp);
         $vars = [
-            '{name}' => self::tgWho($who['name'], $who['username']), '{username}' => $who['username'] ? '@' . tg_esc($who['username']) : '', '{amount}' => Wallet::money((int)$d['paid_amount']),
+            '{name}' => self::tgWho($who['name'], $who['username']), '{username}' => $who['username'] ? '@' . tg_esc($who['username']) : '', '{amount}' => self::amountLabel($d),
             '{message}' => $d['message'] !== '' && $d['message'] !== null ? '💬 <i>' . tg_esc($d['message']) . "</i>\n" : '',
             '{total}' => Wallet::money(self::stats($sp)['total']), '{time}' => date('H:i d/m/Y'),
         ];
@@ -602,7 +903,7 @@ class Donate
         // Nhắn riêng cảm ơn người ủng hộ (nếu tài khoản web đã liên kết Telegram)
         $tg = $d['tg_user_id'] ?? null ?: ($d['user_id'] ? DB::val('SELECT tg_user_id FROM app_users WHERE id = ?', [$d['user_id']]) : null);
         if ($tg && ($api = Space::api($sp))) {
-            $api->trySend($tg, '💝 Cảm ơn bạn đã ủng hộ <b>' . Wallet::money((int)$d['paid_amount']) . '</b>!');
+            $api->trySend($tg, '💝 Cảm ơn bạn đã ủng hộ <b>' . self::amountLabel($d) . '</b>!');
         }
     }
 

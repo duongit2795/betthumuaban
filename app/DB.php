@@ -6,7 +6,7 @@ class DB
 {
     private static ?PDO $pdo = null;
     private static string $driver = 'sqlite';
-    const SCHEMA_VERSION = 30;
+    const SCHEMA_VERSION = 31;
 
     public static function connect(?array $c = null): PDO
     {
@@ -670,6 +670,12 @@ class DB
         // v30: ủng hộ qua chat riêng với bot
         self::addColumn('donations', 'tg_user_id', $my ? 'BIGINT' : 'INTEGER');
         self::addColumn('donations', 'checked_at', 'INT');
+        // v31: ủng hộ bằng USDT (admin duyệt tay)
+        self::addColumn('donations', 'method', "VARCHAR(8) NOT NULL DEFAULT 'bank'");
+        self::addColumn('donations', 'usdt', 'VARCHAR(20)');
+        self::addColumn('donations', 'network', 'VARCHAR(12)');
+        self::addColumn('donations', 'txhash', 'VARCHAR(128)');
+        self::addColumn('donations', 'review_note', 'VARCHAR(200)');
         // v22: ví / ân xá / VIP / đổi điểm / mã quà riêng của từng khách thuê (space_id: 0 = chủ web)
         self::addColumn('wallet_tx', 'space_id', 'INT NOT NULL DEFAULT 0');
         self::addColumn('bank_tx', 'space_id', 'INT NOT NULL DEFAULT 0');

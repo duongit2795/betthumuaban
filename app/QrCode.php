@@ -250,6 +250,44 @@ class QrCode
         return $path;
     }
 
+    /** Ảnh QR địa chỉ ví (USDT…): tiêu đề, mã QR, địa chỉ (chia dòng) và số tiền. Trả về đường dẫn PNG tạm */
+    public static function addressPng(string $address, string $title, string $amount = ''): ?string
+    {
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagepng') || $address === '') return null;
+        $m = self::matrix($address);
+        $n = count($m);
+        $scale = max(6, intdiv(520, $n + 8));
+        $qr = ($n + 8) * $scale;
+        $font = is_file(Watermark::FONT) && function_exists('imagettftext') ? Watermark::FONT : null;
+        $parts = str_split($address, 24);
+        $W = max($qr + 60, 600);
+        $H = 70 + $qr + ($font ? 40 + count($parts) * 34 + ($amount !== '' ? 50 : 0) : 20);
+        $im = imagecreatetruecolor($W, $H);
+        $white = imagecolorallocate($im, 255, 255, 255); $black = imagecolorallocate($im, 0, 0, 0);
+        $ink = imagecolorallocate($im, 17, 24, 39); $brand = imagecolorallocate($im, 38, 161, 123);
+        imagefilledrectangle($im, 0, 0, $W, $H, $white);
+        $center = function ($size, $y, $color, $s) use ($im, $font, $W) {
+            $b = imagettfbbox($size, 0, $font, $s);
+            imagettftext($im, $size, 0, (int)(($W - abs($b[2] - $b[0])) / 2), $y, $color, $font, $s);
+        };
+        if ($font) $center(24, 48, $brand, $title);
+        $ox = (int)(($W - $qr) / 2); $oy = 64;
+        for ($y = 0; $y < $n; $y++) for ($x = 0; $x < $n; $x++) {
+            if ($m[$y][$x]) imagefilledrectangle($im, $ox + ($x + 4) * $scale, $oy + ($y + 4) * $scale, $ox + ($x + 5) * $scale - 1, $oy + ($y + 5) * $scale - 1, $black);
+        }
+        if ($font) {
+            $y = $oy + $qr + 30;
+            foreach ($parts as $p) { $center(18, $y, $ink, $p); $y += 34; }
+            if ($amount !== '') $center(26, $y + 14, $brand, $amount);
+        }
+        $dir = DATA_DIR . '/tmp';
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        $path = $dir . '/qr_' . bin2hex(random_bytes(6)) . '.png';
+        imagepng($im, $path, 6);
+        imagedestroy($im);
+        return $path;
+    }
+
     /**
      * Gửi ảnh QR chuyển khoản qua Telegram (tự vẽ PNG, upload). Lỗi → gửi chữ kèm nút mở QR trên web.
      * $w: Wallet::config của không gian nhận tiền.

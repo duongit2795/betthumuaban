@@ -124,7 +124,7 @@
     bot_add: ['Thêm bot', 'bot', 'blue'], bot_delete: ['Xoá bot', 'bot', 'red'], bot_on: ['Bật bot', 'power', 'green'], bot_off: ['Tắt bot', 'power', ''],
     rule: ['Lệnh tự tạo', 'terminal', 'blue'], ad_post: ['Quảng cáo', 'megaphone', 'blue'], username: ['Nhắc đặt username', 'user', 'amber'], login: ['Đăng nhập', 'key', 'green'], update: ['Cập nhật hệ thống', 'download', 'blue'], system: ['Hệ thống', 'settings', ''], pin: ['Ghim tin', 'pin', 'blue'], unpin: ['Bỏ ghim', 'pin', ''],
     gate: ['Chưa đủ điều kiện chat', 'lock', 'amber'], captcha: ['Captcha', 'shield', 'blue'], name_ban: ['Tên chứa từ cấm', 'shield', 'red'], call_admin: ['Gọi admin', 'alert', 'amber'], raid: ['Khoá chống raid', 'shield', 'red'], raid_end: ['Mở khoá chống raid', 'shield', 'green'], captcha_ok: ['Qua captcha', 'shield', 'green'], captcha_fail: ['Không qua captcha', 'shield', 'red'], exchange: ['Đổi điểm', 'refresh', 'green'], gift: ['Mã quà tặng', 'star', 'green'], vip: ['VIP', 'trophy', 'amber'], checkin: ['Điểm danh', 'calendar', 'green'], tag: ['Đổi tag', 'tagi', 'blue'], learn: ['Nhắc học tập', 'book', 'amber'], learn_done: ['Hoàn thành bài học', 'book', 'green'], mod_cancel: ['Huỷ xử phạt (xác nhận 2 lớp)', 'x', ''],
-    amnesty_link: ['Tạo link ân xá', 'link', 'blue'], invite_send: ['Gửi link nhóm', 'send', 'blue'], donate_add: ['Thêm ủng hộ', 'heart', 'green'], donate_delete: ['Xoá ủng hộ', 'trash', 'red'], payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
+    amnesty_link: ['Tạo link ân xá', 'link', 'blue'], invite_send: ['Gửi link nhóm', 'send', 'blue'], donate_add: ['Thêm ủng hộ', 'heart', 'green'], donate_delete: ['Xoá ủng hộ', 'trash', 'red'], donate_approve: ['Duyệt ủng hộ', 'check', 'green'], donate_reject: ['Từ chối ủng hộ', 'x', 'red'], payments_settings: ['Cài đặt nạp tiền', 'bank', ''], wallet_assign: ['Cộng tiền tay', 'wallet', 'green'], wallet_adjust: ['Điều chỉnh số dư', 'wallet', 'blue'],
   };
 
   // ================= State & API =================
@@ -3690,6 +3690,23 @@
     const d = await api('donate', undefined, { query: q, noRedirect: true });
     const medal = ['🥇', '🥈', '🥉'];
     const presets = [20000, 50000, 100000, 200000, 500000];
+    const usdtFmt = (x) => `${(+x).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} USDT`;
+    // Ủng hộ bằng USDT: địa chỉ ví + QR, người ủng hộ nhập mã giao dịch, admin duyệt tay
+    const usdtCard = (v) => `<div class="card card-pad stack" style="margin-top:12px">
+        <div class="center"><img src="${API}?r=donate/qr&token=${esc(v.token)}" alt="QR ví" style="width:100%;max-width:260px;border-radius:12px;background:#fff"></div>
+        <dl class="kv" style="margin:0">
+          <dt>Mạng</dt><dd><b>${esc(v.network_label)}</b></dd>
+          <dt>Địa chỉ ví</dt><dd><span class="mono" style="overflow-wrap:anywhere;font-size:12px">${esc(v.address)}</span> <button type="button" class="btn icon sm ghost" data-cp="${esc(v.address)}">${icon('copy', 'sm')}</button></dd>
+          <dt>Số lượng</dt><dd><b>${usdtFmt(v.usdt)}</b> <button type="button" class="btn icon sm ghost" data-cp="${v.usdt}">${icon('copy', 'sm')}</button><div class="xs muted">≈ ${money(v.amount)}</div></dd>
+        </dl>
+        <div class="alert warn">${icon('alert')}<div class="xs">Chỉ gửi <b>USDT</b> qua mạng <b>${esc(v.network_label)}</b> — gửi sai mạng sẽ mất tiền. Ủng hộ USDT được <b>admin kiểm tra và duyệt tay</b>.</div></div>
+        <div data-usdtstate>${usdtState(v)}</div></div>`;
+    const usdtState = (v) => v.status === 'pending' ? `<label class="field"><span class="lbl">Mã giao dịch (TxID / hash) <span class="xs muted">— không bắt buộc, giúp duyệt nhanh</span></span><input class="input mono" data-txhash maxlength="128" placeholder="VD 4b7c1e…" autocomplete="off"></label>
+        <button type="button" class="btn primary block" style="height:46px" data-usdtsent="${esc(v.token)}">${icon('check', 'sm')}Tôi đã chuyển USDT</button>`
+      : v.status === 'review' ? `<div class="alert info">${icon('info')}<div class="small"><b>Đang chờ admin duyệt.</b> Duyệt xong bot sẽ gửi lời cảm ơn vào nhóm.${v.txhash ? `<div class="xs mono" style="overflow-wrap:anywhere;margin-top:4px">TxID: ${esc(v.txhash)}</div>` : ''}</div></div>
+        ${v.txhash ? '' : `<label class="field"><span class="lbl">Gửi thêm mã giao dịch</span><input class="input mono" data-txhash maxlength="128" autocomplete="off"></label><button type="button" class="btn soft block" data-usdtsent="${esc(v.token)}">Gửi mã giao dịch</button>`}`
+      : v.status === 'paid' ? `<div class="center"><div style="font-size:52px">💝</div><h2>Cảm ơn ${esc(v.name)}!</h2><p class="text-2 small">Admin đã xác nhận <b>${usdtFmt(v.usdt)}</b>.</p></div>`
+      : `<div class="alert err">${icon('alert')}<div class="small">Lượt ủng hộ chưa được xác nhận.${v.note ? ' ' + esc(v.note) : ''}</div></div>`;
     const payCard = (v) => `<div class="card card-pad stack" style="margin-top:12px">
         <div class="center">${v.pay.qr ? `<img src="${esc(v.pay.qr)}" alt="QR" style="width:100%;max-width:260px;border-radius:12px;background:#fff">` : ''}</div>
         <dl class="kv" style="margin:0">
@@ -3714,20 +3731,29 @@
       </div>
       ${!d.enabled ? `<div class="alert info" style="margin-top:12px">${icon('info')}<div class="small">Tính năng ủng hộ đang tắt.</div></div>` : `
       <form class="card card-pad stack" id="fdn" style="margin-top:12px">
-        <label class="field"><span class="lbl">Số tiền ủng hộ (tối thiểu ${money(d.min)})</span><input class="input" name="amount" inputmode="numeric" required placeholder="VD 50000" style="font-size:18px;font-weight:600"></label>
+        ${d.usdt && d.bank ? `<div class="tabs" data-dnm style="margin:0"><button type="button" class="active" data-m="bank">🏦 Chuyển khoản</button><button type="button" data-m="usdt">💵 USDT</button></div>` : ''}
+        <input type="hidden" name="method" value="${d.bank ? 'bank' : 'usdt'}">
+        <div data-mbank class="stack ${d.bank ? '' : 'hidden'}">
+        <label class="field"><span class="lbl">Số tiền ủng hộ (tối thiểu ${money(d.min)})</span><input class="input" name="amount" inputmode="numeric" ${d.bank ? 'required' : ''} placeholder="VD 50000" style="font-size:18px;font-weight:600"></label>
         <div class="chips" style="flex-wrap:wrap">${presets.filter((x) => x >= d.min).map((x) => `<button type="button" class="chip" data-amt="${x}">${money(x)}</button>`).join('')}</div>
+        </div>
+        ${d.usdt ? `<div data-musdt class="stack ${d.bank ? 'hidden' : ''}">
+        <label class="field"><span class="lbl">Số USDT (tối thiểu ${usdtFmt(d.usdt.min)})</span><input class="input" name="usdt" inputmode="decimal" ${d.bank ? '' : 'required'} placeholder="VD 10" style="font-size:18px;font-weight:600"><div class="hint">1 USDT ≈ ${money(d.usdt.rate)} (dùng để tính tổng và bảng top)</div></label>
+        <div class="chips" style="flex-wrap:wrap">${d.usdt.presets.filter((x) => x >= d.usdt.min).map((x) => `<button type="button" class="chip" data-usdt="${x}">${x} USDT</button>`).join('')}</div>
+        <label class="field"><span class="lbl">Mạng</span><select class="input" name="network">${d.usdt.wallets.map((w) => `<option value="${esc(w.network)}">${esc(w.label)}</option>`).join('')}</select></label>
+        </div>` : ''}
         <label class="field"><span class="lbl">Tên hiển thị</span><input class="input" name="name" maxlength="40" value="${esc(d.me || '')}" placeholder="Tên của bạn"></label>
         <label class="field"><span class="lbl">@username Telegram</span><input class="input" name="username" maxlength="40" value="${esc(d.me_username ? '@' + d.me_username : '')}" placeholder="@username" autocapitalize="off" autocomplete="off"><div class="hint">Bot ghi lại và tag bạn trong lời cảm ơn ở nhóm.</div></label>
         <label class="row small" style="gap:8px"><input type="checkbox" name="anon"> Ủng hộ ẩn danh</label>
         <label class="field"><span class="lbl">Lời nhắn (không bắt buộc)</span><input class="input" name="message" maxlength="200" placeholder="VD: Chúc nhóm ngày càng phát triển"></label>
         ${d.groups.length ? `<label class="field"><span class="lbl">Gửi lời cảm ơn vào nhóm</span><select class="input" name="group_id">${d.groups.length > 1 && !d.group_id ? '<option value="">— Không chọn —</option>' : ''}${d.groups.map((g) => `<option value="${g.id}" ${g.id === d.group_id ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}</select></label>` : ''}
-        <button class="btn primary block" style="height:46px">💝 Tạo mã QR ủng hộ</button>
+        <button class="btn primary block" style="height:46px" data-dnsubmit>${d.bank ? '💝 Tạo mã QR ủng hộ' : '💵 Lấy địa chỉ ví USDT'}</button>
       </form>
       <div data-dnpay></div>`}
       <div class="section-title"><h2>🏆 Top ủng hộ</h2></div>
       <div class="list">${d.top.length ? d.top.map((t, i) => `<div class="list-item"><span style="width:28px;text-align:center;font-size:18px">${medal[i] || i + 1}</span><div class="grow" style="min-width:0"><b class="ellipsis">${esc(t.name)}</b>${t.username && t.name !== '@' + t.username ? ` <span class="xs muted">@${esc(t.username)}</span>` : ''}<div class="xs muted">${num(t.count)} lượt</div></div><b class="nowrap">${money(t.total)}</b></div>`).join('') : empty('heart', 'Chưa có ai ủng hộ. Hãy là người đầu tiên!')}</div>
       ${d.recent.length ? `<div class="section-title"><h2>🕒 Ủng hộ gần đây</h2></div>
-      <div class="list">${d.recent.map((r) => `<div class="list-item"><span class="log-ico" style="color:#e11d48">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ` · <span class="muted">${esc(r.group)}</span>` : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}</div></div><b class="nowrap">${money(r.amount)}</b></div>`).join('')}</div>` : ''}`,
+      <div class="list">${d.recent.map((r) => `<div class="list-item"><span class="log-ico" style="color:#e11d48">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ` · <span class="muted">${esc(r.group)}</span>` : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}</div></div><div style="text-align:right"><b class="nowrap">${money(r.amount)}</b>${r.usdt_label ? `<div class="xs muted nowrap">💵 ${esc(r.usdt_label)}</div>` : ''}</div></div>`).join('')}</div>` : ''}`,
       mount: (root) => {
         const f = $('#fdn', root);
         root.addEventListener('click', (e) => {
@@ -3735,6 +3761,28 @@
           if (cp) return copyTxt(cp.dataset.cp);
           const a = e.target.closest('[data-amt]');
           if (a && f) { f.amount.value = a.dataset.amt; $$('[data-amt]', root).forEach((x) => x.classList.toggle('active', x === a)); return; }
+          const ua = e.target.closest('[data-usdt]');
+          if (ua && f) { f.usdt.value = ua.dataset.usdt; $$('[data-usdt]', root).forEach((x) => x.classList.toggle('active', x === ua)); return; }
+          const mt = e.target.closest('[data-dnm] [data-m]');
+          if (mt && f) {
+            const m = mt.dataset.m;
+            f.method.value = m;
+            $$('[data-dnm] [data-m]', root).forEach((x) => x.classList.toggle('active', x === mt));
+            $('[data-mbank]', f).classList.toggle('hidden', m !== 'bank');
+            $('[data-musdt]', f).classList.toggle('hidden', m !== 'usdt');
+            f.amount.required = m === 'bank'; f.usdt.required = m === 'usdt';
+            $('[data-dnsubmit]', f).textContent = m === 'bank' ? '💝 Tạo mã QR ủng hộ' : '💵 Lấy địa chỉ ví USDT';
+            return;
+          }
+          const us = e.target.closest('[data-usdtsent]');
+          if (us) return withBtn(us, async () => {
+            try {
+              const tx = $('[data-txhash]', root);
+              const v = await api('donate/sent', { token: us.dataset.usdtsent, txhash: tx ? tx.value.trim() : '' }, { noRedirect: true });
+              $('[data-usdtstate]', root).innerHTML = usdtState(v);
+              toast('Đã báo admin, vui lòng chờ duyệt');
+            } catch (err) { toast(err.message, 'err'); }
+          });
           const k = e.target.closest('[data-dncheck]');
           if (k) return withBtn(k, async () => {
             try {
@@ -3750,10 +3798,10 @@
         });
         f?.addEventListener('submit', (e) => {
           e.preventDefault();
-          withBtn(f.querySelector('button.primary'), async () => {
+          withBtn(f.querySelector('[data-dnsubmit]'), async () => {
             try {
               const v = await api('donate/create', { ...formData(f), anon: f.anon.checked, sp: q.sp || '', group_id: f.group_id ? +f.group_id.value || '' : '' }, { noRedirect: true });
-              $('[data-dnpay]', root).innerHTML = payCard(v);
+              $('[data-dnpay]', root).innerHTML = v.method === 'usdt' ? usdtCard(v) : payCard(v);
               f.classList.add('hidden');
               $('[data-dnpay]', root).scrollIntoView({ behavior: 'smooth', block: 'start' });
             } catch (err) { toast(err.message, 'err'); }
@@ -3776,6 +3824,9 @@
   // ================= Admin: nạp tiền & ân xá =================
   const BANK_ST = { donate: ['Ủng hộ', 'green'], amnesty: ['Link ân xá', 'green'], credited: ['Đã cộng', 'green'], unmatched: ['Không khớp', 'red'], below_min: ['Dưới mức tối thiểu', 'amber'], ignored: ['Bỏ qua', ''] };
   const AMNESTY_VARS = [['{member}', 'Tag người được ân xá'], ['{member_name}', 'Tên người được ân xá'], ['{member_id}', 'ID Telegram'], ['{kind}', 'Loại ân xá'], ['{icon}', 'Biểu tượng loại'], ['{before}', 'Hình phạt trước đó'], ['{payer}', 'Người trả tiền'], ['{price}', 'Phí'], ['{group}', 'Tên nhóm'], ['{time}', 'Thời gian']];
+
+  // Dòng ví USDT ở cài đặt ủng hộ
+  const usdtRow = (w) => `<div class="row" style="gap:6px" data-wrow><select class="input" data-wnet style="width:auto;flex:0 0 auto">${['TRC20', 'BEP20', 'ERC20', 'POLYGON', 'ARB', 'SOL', 'TON'].map((n) => `<option value="${n}" ${w.network === n ? 'selected' : ''}>${n === 'POLYGON' ? 'Polygon' : n === 'ARB' ? 'Arbitrum' : n === 'SOL' ? 'Solana' : n}</option>`).join('')}</select><input class="input mono grow" data-waddr value="${esc(w.address || '')}" placeholder="Địa chỉ ví" autocomplete="off" autocapitalize="off" style="min-width:0;font-size:13px"><button type="button" class="btn icon sm ghost" data-wdel title="Xoá">${icon('trash', 'sm')}</button></div>`;
 
   route('/payments', async () => {
     if (!isWebAdmin() && !isTenant()) return { title: 'Thanh toán', html: tenantCta('Thuê gói để nhận tiền nạp, ân xá, VIP… từ thành viên nhóm của bạn vào tài khoản ngân hàng của bạn.') };
@@ -3880,7 +3931,7 @@
           <div class="xs muted" style="margin-top:6px">Trong nhóm, gõ lệnh <b>/ungho</b> để bot gửi bảng top + nút ủng hộ. Nút dưới tin cảm ơn mở <b>chat riêng với bot</b>: chọn số tiền → bot gửi QR + nút <b>Tôi đã chuyển tiền</b>. Chuyển khoản ghi nội dung <b>UNGHO</b> (không cần mã) cũng được ghi nhận là ẩn danh.</div></div>
         <form class="stack" id="fdnc">
           <div class="card">${sw('enabled', dn.config.enabled_raw, 'Bật Ủng hộ', 'Hiện trang ủng hộ, nhận diện chuyển khoản nội dung UNGHO')}${sw('image', dn.config.image, 'Gửi kèm ảnh bảng top', 'Lời cảm ơn và lệnh /ungho gửi kèm 1 ảnh bảng top ủng hộ')}</div>
-          ${!w.account_no ? `<div class="alert warn">${icon('alert')}<div class="xs">Cần nhập <b>tài khoản ngân hàng</b> ở tab Nạp tiền. Muốn tự nhận diện tiền thì cần thêm <b>link API</b> và bật nạp tiền.</div></div>` : ''}
+          ${!w.account_no && !dn.config.usdt.ready ? `<div class="alert warn">${icon('alert')}<div class="xs">Cần nhập <b>tài khoản ngân hàng</b> ở tab Nạp tiền (hoặc bật <b>ủng hộ bằng USDT</b> bên dưới). Muốn tự nhận diện tiền thì cần thêm <b>link API</b> và bật nạp tiền.</div></div>` : ''}
           <div class="card card-pad stack">
             <div class="grid grid-2">
               <label class="field"><span class="lbl">Tối thiểu (đ)</span><input class="input" name="min" inputmode="numeric" value="${dn.config.min}"></label>
@@ -3910,6 +3961,18 @@
             ${dn.config.can_image ? `<div><div class="row between" style="margin-bottom:6px"><b class="small">Xem trước</b><span class="xs muted">${dn.stats.count ? 'Dữ liệu thật · chưa lưu vẫn xem được' : 'Chưa có ai ủng hộ — dùng dữ liệu mẫu'}</span></div>
               <img data-dnprev alt="Xem trước ảnh top" style="width:100%;border-radius:12px;border:1px solid var(--border);background:var(--bg);min-height:120px;display:block;transition:opacity .2s"></div>` : ''}
           </div>
+          <div class="card card-pad stack" data-usdtcfg>
+            <h3>💵 Ủng hộ bằng USDT</h3>
+            ${sw('usdt_enabled', dn.config.usdt.enabled, 'Nhận ủng hộ bằng USDT', 'Người ủng hộ chuyển vào ví của bạn, bạn kiểm tra rồi duyệt tay')}
+            <div class="xs muted">Duyệt xong bot gửi lời cảm ơn vào nhóm như ủng hộ thường. Số USDT được quy đổi ra đ theo tỷ giá để tính tổng và bảng top (sửa được lúc duyệt).</div>
+            <div class="grid grid-2">
+              <label class="field"><span class="lbl">Tỷ giá: 1 USDT = (đ)</span><input class="input" name="usdt_rate" inputmode="numeric" value="${dn.config.usdt.rate}"></label>
+              <label class="field"><span class="lbl">Tối thiểu (USDT)</span><input class="input" name="usdt_min" inputmode="decimal" value="${dn.config.usdt.min}"></label>
+            </div>
+            <div class="field"><span class="lbl">Ví nhận USDT</span><div class="stack" style="gap:8px" data-wallets>${(dn.config.usdt.wallets.length ? dn.config.usdt.wallets : [{ network: 'TRC20', address: '' }]).map((w) => usdtRow(w)).join('')}</div>
+              <button type="button" class="btn sm ghost" data-addwallet style="margin-top:6px">${icon('plus', 'sm')}Thêm ví</button></div>
+            ${dn.config.reviewer_tg ? `<div class="xs muted">🔔 Có lượt chờ duyệt, bot nhắn cho bạn trên Telegram kèm nút <b>Duyệt / Từ chối</b>.</div>` : `<div class="alert warn">${icon('alert')}<div class="xs">Tài khoản admin chưa <b>liên kết Telegram</b> nên bot chưa nhắn báo được — vẫn duyệt được ở danh sách bên dưới. Liên kết ở trang <a href="#/account">Tài khoản</a>.</div></div>`}
+          </div>
           <div class="card card-pad stack">
             <h3>Nhóm nhận lời cảm ơn</h3>
             <div class="xs muted">Người ủng hộ chọn nhóm trong danh sách này. Không chọn nhóm nào = cho chọn mọi nhóm. Chuyển khoản không có mã thì gửi vào các nhóm được chọn ở đây.</div>
@@ -3923,6 +3986,17 @@
           </div>
           <button class="btn primary block">Lưu cài đặt ủng hộ</button>
         </form>
+        ${dn.review.length ? `<div class="section-title"><h2>⏳ Chờ duyệt USDT (${dn.review.length})</h2></div><div class="list">${dn.review.map((r) => `<div class="list-item" style="align-items:flex-start" data-rv="${r.id}">
+          <span class="log-ico amber">💵</span><div class="grow" style="min-width:0">
+            <div class="row between" style="gap:6px"><b class="ellipsis">${esc(r.name)}${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}</b><span class="badge ${r.status === 'review' ? 'amber' : ''}">${esc(r.status_label)}</span></div>
+            <div class="small"><b>${esc(r.usdt_label)}</b> · ${esc(r.network_label)}${r.group ? ' · ' + esc(r.group) : ''}</div>
+            ${r.txhash ? `<div class="xs mono" style="overflow-wrap:anywhere">TxID: ${r.explorer ? `<a href="${esc(r.explorer)}" target="_blank" rel="noopener">${esc(r.txhash)}</a>` : esc(r.txhash)}</div>` : '<div class="xs muted">Chưa có mã giao dịch</div>'}
+            ${r.message ? `<div class="xs muted">💬 ${esc(r.message)}</div>` : ''}
+            <div class="xs muted">${ago(r.created_at)}</div>
+            <div class="grid grid-2" style="margin-top:8px;gap:6px"><input class="input" data-rvusdt inputmode="decimal" value="${r.usdt}" title="Số USDT nhận được"><input class="input" data-rvvnd inputmode="numeric" value="${r.amount}" title="Quy đổi (đ)"></div>
+            <div class="xs muted">USDT nhận được · quy đổi (đ) tính vào tổng / top</div>
+            <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="btn sm primary" data-rvok="${r.id}">${icon('check', 'sm')}Duyệt & cảm ơn</button><button type="button" class="btn sm soft-danger" data-rvno="${r.id}">Từ chối</button></div>
+          </div></div>`).join('')}</div>` : ''}
         <form class="card card-pad stack" id="fdnadd">
           <h3>➕ Thêm ủng hộ thủ công</h3>
           <div class="xs muted">Ghi một lượt ủng hộ vào dữ liệu (tính vào tổng và top như lượt thật), VD ủng hộ tiền mặt hoặc chuyển khoản không đúng nội dung.</div>
@@ -3940,7 +4014,7 @@
           <label class="row small" style="gap:8px"><input type="checkbox" name="announce"> Gửi lời cảm ơn vào nhóm (kèm ảnh top)</label>
           <button class="btn soft block">${icon('plus', 'sm')}Thêm ủng hộ</button>
         </form>
-        ${dn.recent.length ? `<div class="section-title"><h2>Ủng hộ gần đây</h2></div><div class="list">${dn.recent.map((r) => `<div class="list-item"><span class="log-ico red">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ' · ' + esc(r.group) : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}${r.manual ? ' · <span class="badge amber" style="font-size:10px">Thêm tay</span>' : ''}</div></div><b class="nowrap">${money(r.amount)}</b><button type="button" class="btn icon sm ghost" data-dndel="${r.id}" title="Xoá">${icon('trash', 'sm')}</button></div>`).join('')}</div>` : ''}
+        ${dn.recent.length ? `<div class="section-title"><h2>Ủng hộ gần đây</h2></div><div class="list">${dn.recent.map((r) => `<div class="list-item"><span class="log-ico red">${icon('heart', 'sm')}</span><div class="grow" style="min-width:0"><div class="small ellipsis"><b>${esc(r.name)}</b>${r.username && r.name !== '@' + r.username ? ` <span class="xs muted">@${esc(r.username)}</span>` : ''}${r.group ? ' · ' + esc(r.group) : ''}</div>${r.message ? `<div class="xs muted ellipsis">💬 ${esc(r.message)}</div>` : ''}<div class="xs muted">${ago(r.paid_at)}${r.manual ? ' · <span class="badge amber" style="font-size:10px">Thêm tay</span>' : ''}${r.usdt_label ? ` · 💵 ${esc(r.usdt_label)}` : ''}</div></div><b class="nowrap">${money(r.amount)}</b><button type="button" class="btn icon sm ghost" data-dndel="${r.id}" title="Xoá">${icon('trash', 'sm')}</button></div>`).join('')}</div>` : ''}
       </div>
 
       <div class="hidden" data-pane="bank">
@@ -3971,7 +4045,24 @@
             return withBtn(del, async () => { try { await api('donate/delete', { id: +del.dataset.dndel }); toast('Đã xoá'); render(); } catch (err) { toast(err.message, 'err'); } });
           }
           if (e.target.closest('[data-dnreset]')) { $('#fdnc textarea[name=message]', root).value = dn.config.default_message; toast('Đã đặt lại, bấm Lưu để áp dụng'); }
+          if (e.target.closest('[data-addwallet]')) { const box = $('[data-wallets]', root); if (box.children.length < 5) box.insertAdjacentHTML('beforeend', usdtRow({ network: 'TRC20', address: '' })); else toast('Tối đa 5 ví', 'err'); }
+          const wd = e.target.closest('[data-wdel]'); if (wd) wd.closest('[data-wrow]').remove();
+          const ok = e.target.closest('[data-rvok]');
+          if (ok) {
+            const it = ok.closest('[data-rv]');
+            const u = $('[data-rvusdt]', it).value, v = $('[data-rvvnd]', it).value;
+            if (!confirm(`Xác nhận ĐÃ NHẬN ${u} USDT (tính ${money(+String(v).replace(/\D/g, ''))})? Bot sẽ gửi lời cảm ơn vào nhóm.`)) return;
+            return withBtn(ok, async () => { try { const r = await api('donate/approve', { id: +ok.dataset.rvok, usdt: u, vnd: v }); toast('Đã duyệt: ' + r.amount); render(); } catch (err) { toast(err.message, 'err'); } });
+          }
+          const no = e.target.closest('[data-rvno]');
+          if (no) {
+            const note = prompt('Lý do từ chối (gửi cho người ủng hộ, có thể để trống):', 'Chưa thấy tiền về ví');
+            if (note === null) return;
+            return withBtn(no, async () => { try { await api('donate/reject', { id: +no.dataset.rvno, note }); toast('Đã từ chối'); render(); } catch (err) { toast(err.message, 'err'); } });
+          }
         });
+        // Đổi tỷ giá → cập nhật quy đổi gợi ý ở danh sách chờ duyệt
+        $$('[data-rv]', root).forEach((it) => { $('[data-rvusdt]', it).addEventListener('input', (e) => { const x = parseFloat(String(e.target.value).replace(',', '.')); if (x > 0) $('[data-rvvnd]', it).value = Math.round(x * dn.config.usdt.rate); }); });
         $('#fdnadd', root).onsubmit = (e) => {
           e.preventDefault();
           const fm = e.target;
@@ -4016,7 +4107,8 @@
           e.preventDefault();
           const f = formData(e.target);
           try {
-            await api('payments/save', { donate: { enabled: f.enabled, image: f.image, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng], img: imgOpt(), mask_text: f.mask_text } });
+            await api('payments/save', { donate: { enabled: f.enabled, image: f.image, min: +String(f.min).replace(/\D/g, '') || 0, top: +f.top || 5, button: f.button, title: f.title, message: f.message, groups: [...dng], img: imgOpt(), mask_text: f.mask_text,
+              usdt: { enabled: f.usdt_enabled, rate: f.usdt_rate, min: f.usdt_min, wallets: $$('[data-wrow]', root).map((r) => ({ network: $('[data-wnet]', r).value, address: $('[data-waddr]', r).value.trim() })) } } });
             toast('Đã lưu'); await boot(); render();
           } catch (err) { toast(err.message, 'err'); }
         };
