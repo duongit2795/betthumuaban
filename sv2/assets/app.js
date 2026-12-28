@@ -3825,6 +3825,28 @@
   const BANK_ST = { donate: ['Ủng hộ', 'green'], amnesty: ['Link ân xá', 'green'], credited: ['Đã cộng', 'green'], unmatched: ['Không khớp', 'red'], below_min: ['Dưới mức tối thiểu', 'amber'], ignored: ['Bỏ qua', ''] };
   const AMNESTY_VARS = [['{member}', 'Tag người được ân xá'], ['{member_name}', 'Tên người được ân xá'], ['{member_id}', 'ID Telegram'], ['{kind}', 'Loại ân xá'], ['{icon}', 'Biểu tượng loại'], ['{before}', 'Hình phạt trước đó'], ['{payer}', 'Người trả tiền'], ['{price}', 'Phí'], ['{group}', 'Tên nhóm'], ['{time}', 'Thời gian']];
 
+  // HTML Telegram (b, i, u, s, code, pre, a) → HTML an toàn để xem trước
+  function tgHtml(html) {
+    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+    const walk = (n) => [...n.childNodes].map((c) => {
+      if (c.nodeType === 3) return esc(c.textContent);
+      if (c.nodeType !== 1) return '';
+      const t = c.tagName.toLowerCase(), inner = walk(c);
+      if (t === 'a') { const h = c.getAttribute('href') || ''; return /^https?:\/\//.test(h) ? `<a href="${esc(h)}" target="_blank" rel="noopener">${inner}</a>` : inner; }
+      if (t === 'tg-spoiler') return `<span style="background:var(--surface-3)">${inner}</span>`;
+      return ['b', 'strong', 'i', 'em', 'u', 's', 'code', 'pre'].includes(t) ? `<${t}>${inner}</${t}>` : inner;
+    }).join('');
+    return walk(doc.body.firstChild);
+  }
+  // Khung tin cảm ơn giống Telegram: ảnh top (nếu bật) + chú thích + nút
+  const thanksBox = (t, img) => `<div class="pv" style="padding:0;overflow:hidden;max-width:420px">
+      ${t.with_image ? `<img src="${img}" alt="Ảnh top" style="display:block;width:100%;background:var(--surface-3);min-height:120px">` : ''}
+      <div style="padding:10px 12px"><div class="pv-body">${tgHtml(t.text)}</div></div>
+      <div style="padding:0 8px 8px"><div class="btn sm soft block" style="pointer-events:none">${esc(t.button)}</div></div></div>
+    <div class="xs muted" style="margin-top:6px">📢 Gửi vào: ${t.groups.length ? t.groups.map(esc).join(', ') : '<b>chưa có nhóm</b> (chọn nhóm nhận lời cảm ơn)'}</div>
+    ${t.dm ? `<div class="pv" style="max-width:420px"><div class="pv-label">💬 Nhắn riêng người ủng hộ</div><div class="pv-body">${tgHtml(t.dm)}</div></div>` : ''}`;
+  const thanksImg = (q) => API + '?r=donate/preview&' + new URLSearchParams({ ...q, _: Date.now() }).toString();
+
   // Dòng ví USDT ở cài đặt ủng hộ
   const usdtRow = (w) => `<div class="row" style="gap:6px" data-wrow><select class="input" data-wnet style="width:auto;flex:0 0 auto">${['TRC20', 'BEP20', 'ERC20', 'POLYGON', 'ARB', 'SOL', 'TON'].map((n) => `<option value="${n}" ${w.network === n ? 'selected' : ''}>${n === 'POLYGON' ? 'Polygon' : n === 'ARB' ? 'Arbitrum' : n === 'SOL' ? 'Solana' : n}</option>`).join('')}</select><input class="input mono grow" data-waddr value="${esc(w.address || '')}" placeholder="Địa chỉ ví" autocomplete="off" autocapitalize="off" style="min-width:0;font-size:13px"><button type="button" class="btn icon sm ghost" data-wdel title="Xoá">${icon('trash', 'sm')}</button></div>`;
 
@@ -3983,6 +4005,10 @@
             <textarea class="input" name="message" rows="6">${esc(dn.config.message)}</textarea>
             <div class="xs muted">Biến: <code>{name}</code> <code>{username}</code> <code>{amount}</code> <code>{message}</code> <code>{top}</code> <code>{total}</code> <code>{time}</code>. Dưới tin có nút <b>${esc(dn.config.button)}</b> mở trang ủng hộ.</div>
             <button type="button" class="btn sm ghost" data-dnreset>${icon('refresh', 'sm')}Dùng nội dung mặc định</button>
+            <div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:4px"><b class="small">👁 Xem trước tin cảm ơn</b>
+              <div class="chips" data-tkm>${w.account_no ? '<button type="button" class="chip" data-m="bank">🏦 Chuyển khoản</button>' : ''}${dn.config.usdt.ready ? '<button type="button" class="chip" data-m="usdt">💵 USDT</button>' : ''}</div></div>
+            <div class="xs muted">Lượt mẫu “Minh Anh” ${dn.config.usdt.ready ? '10 USDT' : '100.000đ'} — theo nội dung đang sửa (chưa cần lưu), tính luôn vào tổng / top.</div>
+            <div data-tkpv><div class="xs muted">Đang tải…</div></div>
           </div>
           <button class="btn primary block">Lưu cài đặt ủng hộ</button>
         </form>
@@ -3995,7 +4021,7 @@
             <div class="xs muted">${ago(r.created_at)}</div>
             <div class="grid grid-2" style="margin-top:8px;gap:6px"><input class="input" data-rvusdt inputmode="decimal" value="${r.usdt}" title="Số USDT nhận được"><input class="input" data-rvvnd inputmode="numeric" value="${r.amount}" title="Quy đổi (đ)"></div>
             <div class="xs muted">USDT nhận được · quy đổi (đ) tính vào tổng / top</div>
-            <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="btn sm primary" data-rvok="${r.id}">${icon('check', 'sm')}Duyệt & cảm ơn</button><button type="button" class="btn sm soft-danger" data-rvno="${r.id}">Từ chối</button></div>
+            <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="btn sm primary" data-rvok="${r.id}">${icon('check', 'sm')}Duyệt & cảm ơn</button><button type="button" class="btn sm soft-danger" data-rvno="${r.id}">Từ chối</button><button type="button" class="btn sm ghost" data-rvpv="${r.id}">👁 Xem trước</button></div>
           </div></div>`).join('')}</div>` : ''}
         <form class="card card-pad stack" id="fdnadd">
           <h3>➕ Thêm ủng hộ thủ công</h3>
@@ -4061,6 +4087,34 @@
             return withBtn(no, async () => { try { await api('donate/reject', { id: +no.dataset.rvno, note }); toast('Đã từ chối'); render(); } catch (err) { toast(err.message, 'err'); } });
           }
         });
+        // Xem trước tin cảm ơn (lượt mẫu, theo nội dung đang sửa)
+        let tkMethod = dn.config.usdt.ready ? 'usdt' : 'bank', tkTimer = 0, tkSeq = 0;
+        const tkLoad = async () => {
+          const box = $('[data-tkpv]', root); if (!box) return;
+          const seq = ++tkSeq;
+          $$('[data-tkm] [data-m]', root).forEach((x) => x.classList.toggle('active', x.dataset.m === tkMethod));
+          try {
+            const t = await api('donate/thanks', { method: tkMethod, message: $('#fdnc textarea[name=message]', root).value });
+            if (seq === tkSeq) box.innerHTML = thanksBox(t, thanksImg({ with: 'sample', method: tkMethod }));
+          } catch (err) { if (seq === tkSeq) box.innerHTML = `<div class="xs muted">${esc(err.message)}</div>`; }
+        };
+        $('#fdnc textarea[name=message]', root).addEventListener('input', () => { clearTimeout(tkTimer); tkTimer = setTimeout(tkLoad, 500); });
+        $('[data-tkm]', root).addEventListener('click', (e) => { const c = e.target.closest('[data-m]'); if (c) { tkMethod = c.dataset.m; tkLoad(); } });
+        $('[data-dnreset]', root).addEventListener('click', () => setTimeout(tkLoad, 0));
+        tkLoad();
+        // Xem trước tin cảm ơn của 1 lượt chờ duyệt (theo số USDT / số tiền đang nhập)
+        $$('[data-rvpv]', root).forEach((b) => b.addEventListener('click', () => withBtn(b, async () => {
+          const it = b.closest('[data-rv]');
+          const q = { id: +b.dataset.rvpv, usdt: $('[data-rvusdt]', it).value, vnd: $('[data-rvvnd]', it).value };
+          try {
+            const t = await api('donate/thanks', q);
+            sheet(`<h2 style="margin-bottom:4px">👁 Tin cảm ơn khi duyệt</h2><div class="xs muted" style="margin-bottom:10px">${esc(t.amount)} · nội dung đã lưu</div>${thanksBox(t, thanksImg({ with: q.id, usdt: q.usdt, vnd: q.vnd }))}
+              <div class="row" style="gap:8px;margin-top:14px"><button type="button" class="btn primary grow" data-pvok>${icon('check', 'sm')}Duyệt & gửi</button><button type="button" class="btn ghost" data-close>Đóng</button></div>`, (sh, close) => {
+              $('[data-close]', sh).onclick = close;
+              $('[data-pvok]', sh).onclick = () => { close(); $('[data-rvok]', it).click(); };
+            });
+          } catch (err) { toast(err.message, 'err'); }
+        })));
         // Đổi tỷ giá → cập nhật quy đổi gợi ý ở danh sách chờ duyệt
         $$('[data-rv]', root).forEach((it) => { $('[data-rvusdt]', it).addEventListener('input', (e) => { const x = parseFloat(String(e.target.value).replace(',', '.')); if (x > 0) $('[data-rvvnd]', it).value = Math.round(x * dn.config.usdt.rate); }); });
         $('#fdnadd', root).onsubmit = (e) => {
